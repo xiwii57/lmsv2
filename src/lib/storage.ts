@@ -1,8 +1,11 @@
 // /src/lib/storage.ts
 // ============================================================================
-// Penyimpanan file: SEMUA file (tugas, materi, absensi, submission) disimpan
-// di Supabase Storage (bucket private). Tidak ada lagi path lokal / folder
-// /tmp, jadi file tidak hilang saat server restart, cold start, atau deploy.
+// Penyimpanan file di Supabase Storage, dua bucket:
+//   - PUBLIC  (lms-uploads): lampiran dosen → folder `tugas` dan `materi`.
+//             Dibuka langsung lewat URL publik (tanpa panggilan ke server/Supabase API).
+//   - PRIVATE (lms-files)  : jawaban mahasiswa (`submissions`) dan `absensi`.
+//             Dibuka lewat signed URL setelah cek login.
+// Tidak ada lagi path lokal / folder /tmp, jadi file tidak hilang saat restart.
 //
 // Yang disimpan di database hanya "key" objek, contoh: `tugas/<uuid>.pdf`.
 // Key lama (`/uploads/tugas/xxx.pdf`, `/api/uploads/absensi/xxx.png`) tetap
@@ -11,7 +14,8 @@
 // Env yang dibutuhkan (SERVER ONLY, jangan pakai prefix NEXT_PUBLIC_):
 //   SUPABASE_URL                 https://<project-ref>.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY    service_role key (Project Settings → API)
-//   SUPABASE_STORAGE_BUCKET      opsional, default "lms-files"
+//   SUPABASE_STORAGE_BUCKET      opsional, bucket private, default "lms-files"
+//   SUPABASE_PUBLIC_BUCKET       opsional, bucket public,  default "lms-uploads"
 // ============================================================================
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { generateStorageFilename } from '@/lib/security'
@@ -20,6 +24,30 @@ export type StorageFolder = 'tugas' | 'materi' | 'absensi' | 'submissions'
 
 const FOLDERS: readonly string[] = ['tugas', 'materi', 'absensi', 'submissions']
 export const STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'lms-files'
+export const PUBLIC_BUCKET = process.env.SUPABASE_PUBLIC_BUCKET || 'lms-uploads'
+
+// Folder yang isinya lampiran dosen → disimpan di bucket public.
+const PUBLIC_FOLDERS: readonly string[] = ['tugas', 'materi']
+
+function bucketForFolder(folder: string): string {
+  return PUBLIC_FOLDERS.includes(folder) ? PUBLIC_BUCKET : STORAGE_BUCKET
+}
+
+/** True kalau key ini ada di bucket public (lampiran dosen). */
+export function isPublicKey(key: string): boolean {
+  return PUBLIC_FOLDERS.includes(key.split('/')[0])
+}
+
+/**
+ * URL publik langsung ke Supabase (tanpa signing, tanpa panggilan API).
+ * `downloadName` memaksa browser mengunduh dengan nama asli file.
+ */
+export function publicFileUrl(key: string, downloadName?: string): string {
+  const base = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
+  const path = key.split('/').map(encodeURIComponent).join('/')
+  const q = downloadName ? `?download=${encodeURIComponent(downloadName)}` : ''
+  return `${base}/storage/v1/object/public/${PUBLIC_BUCKET}/${path}${q}`
+}
 
 let _client: SupabaseClient | null = null
 
@@ -70,7 +98,7 @@ export async function uploadFile(folder: StorageFolder, file: File): Promise<str
   const key = `${folder}/${generateStorageFilename(file.name)}`
   const body = Buffer.from(await file.arrayBuffer())
   const { error } = await client()
-    .storage.from(STORAGE_BUCKET)
+    .storage.from(bucketForFolder(folder))
     .upload(key, body, {
       contentType: file.type || 'application/octet-stream',
       cacheControl: '3600',
@@ -85,7 +113,7 @@ export async function removeFile(filePath: string | null | undefined): Promise<v
   const key = toStorageKey(filePath)
   if (!key) return
   try {
-    await client().storage.from(STORAGE_BUCKET).remove([key])
+    await client().storage.from(bucketForFolder(key.split('/')[0])).remove([key])
   } catch (e) {
     console.error('removeFile gagal:', key, e)
   }
@@ -101,4 +129,24 @@ export async function createSignedUrl(
     .createSignedUrl(key, opts.expiresIn ?? 120, opts.downloadName ? { download: opts.downloadName } : undefined)
   if (error || !data?.signedUrl) return null
   return data.signedUrl
+}
+
+/**
+ * URL upload sementara: browser mengirim file LANGSUNG ke Supabase Storage
+ * (tanpa lewat server Next.js). Server hanya membuat key + token (1 panggilan
+ * kecil ke Supabase), jadi tidak ada lagi file besar yang di-buffer di server
+ * dan tidak kena batas body 4.5 MB di Vercel.
+ * `prefix` dipakai untuk mengikat key ke pemilik (mis. `<userId>_`).
+ */
+export async function createSignedUploadUrl(
+  folder: StorageFolder,
+  originalName: string,
+  prefix = '',
+): Promise<{ key: string; signedUrl: string }> {
+  const key = `${folder}/${prefix}${generateStorageFilename(originalName)}`
+  const { data, error } = await client().storage.from(STORAGE_BUCKET).createSignedUploadUrl(key)
+  if (error || !data?.signedUrl) {
+    throw new Error(`Gagal menyiapkan upload: ${error?.message || 'token kosong'}`)
+  }
+  return { key, signedUrl: data.signedUrl }
 }

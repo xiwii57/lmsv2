@@ -1,3 +1,4 @@
+// /src/app/api/mahasiswa/pertemuan/route.ts
 import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/session'
 import { db } from '@/lib/db'
@@ -10,7 +11,11 @@ export async function GET() {
 
   try {
     // 1 query: ambil semua pertemuan dari kelas mahasiswa ini
+    // relationLoadStrategy 'join' → 1 query SQL (JOIN), bukan ~8 query terpisah
+    // ke database remote (tiap query = 1 round trip). Butuh previewFeatures
+    // ["relationJoins"] di schema.prisma, lalu `npx prisma generate`.
     const pertemuan = await db.pertemuan.findMany({
+      relationLoadStrategy: 'join',
       where: {
         dosenAjar: {
           kelas: {
@@ -76,4 +81,4 @@ export async function GET() {
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-} 
+}

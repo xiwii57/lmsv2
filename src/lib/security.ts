@@ -1,4 +1,4 @@
-// src/lib/security.ts
+// /src/lib/security.ts
 import bcrypt from 'bcryptjs'
 
 // ---------------------------------------------------------------------------
@@ -97,14 +97,22 @@ function getExtension(filename: string): string {
 }
 
 export function validateFile(file: File): { valid: boolean; error?: string } {
-  if (file.size > 50 * 1024 * 1024) {
+  return validateFileMeta(file.name, file.size)
+}
+
+/** Validasi nama + ukuran saja (tanpa isi file) — untuk upload langsung ke storage. */
+export function validateFileMeta(name: string, size: number): { valid: boolean; error?: string } {
+  if (typeof name !== 'string' || typeof size !== 'number' || !Number.isFinite(size)) {
+    return { valid: false, error: 'Data file tidak valid' }
+  }
+  if (size > 50 * 1024 * 1024) {
     return { valid: false, error: 'File terlalu besar (max 50MB)' }
   }
-  if (file.size === 0) {
+  if (size === 0) {
     return { valid: false, error: 'File kosong' }
   }
 
-  const filename = file.name.toLowerCase()
+  const filename = name.toLowerCase()
 
   if (filename.includes('\0') || filename.includes('%00')) {
     return { valid: false, error: 'Nama file tidak valid' }

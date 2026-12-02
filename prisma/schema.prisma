@@ -2,7 +2,8 @@
 // Prisma schema for LMS Ujian Online
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {

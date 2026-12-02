@@ -5,7 +5,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -91,38 +90,72 @@ function validateClientFile(f: File): string | null {
 
 interface UploadResult { submission: Submission; replaced: boolean }
 
-function uploadTugas(
-  fd: FormData,
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401) throw new Error('Sesi Anda berakhir. Silakan login ulang, lalu upload kembali.')
+  if (!res.ok) throw new Error(data?.error || `Permintaan gagal (kode ${res.status}). Coba lagi.`)
+  return data as T
+}
+
+// PUT langsung ke Supabase Storage lewat signed URL. XHR dipakai karena fetch
+// tidak punya progress upload. Format body sama dengan yang dipakai supabase-js.
+function putToStorage(
+  signedUrl: string,
+  file: File,
   onProgress: (pct: number) => void,
   xhrRef: React.MutableRefObject<XMLHttpRequest | null>,
-): Promise<UploadResult> {
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhrRef.current = xhr
-    xhr.open('POST', '/api/mahasiswa/tugas/submit')
-    xhr.withCredentials = true
-    xhr.responseType = 'json'
+    xhr.open('PUT', signedUrl)
+    xhr.setRequestHeader('x-upsert', 'false')
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)))
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
     }
     xhr.onload = () => {
-      const body = xhr.response
-      if (xhr.status >= 200 && xhr.status < 300 && body?.submission) {
-        onProgress(100)
-        resolve(body as UploadResult)
-      } else if (xhr.status === 413) {
-        reject(new Error('File ditolak server karena terlalu besar. Kecilkan ukuran file lalu coba lagi.'))
-      } else if (xhr.status === 401) {
-        reject(new Error('Sesi Anda berakhir. Silakan login ulang, lalu upload kembali.'))
-      } else {
-        reject(new Error(body?.error || `Upload gagal (kode ${xhr.status}). Coba lagi.`))
-      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve()
+      else if (xhr.status === 413) reject(new Error('File terlalu besar untuk penyimpanan. Kecilkan ukuran file lalu coba lagi.'))
+      else reject(new Error(`Upload ke penyimpanan gagal (kode ${xhr.status}). Coba lagi.`))
     }
     xhr.onerror = () => reject(new Error('Koneksi terputus saat upload. Periksa internet Anda lalu coba lagi.'))
     xhr.ontimeout = () => reject(new Error('Upload terlalu lama. Periksa koneksi Anda lalu coba lagi.'))
     xhr.onabort = () => reject(new Error('Upload dibatalkan.'))
     xhr.timeout = 5 * 60 * 1000
+    const fd = new FormData()
+    fd.append('cacheControl', '3600')
+    fd.append('', file)
     xhr.send(fd)
+  })
+}
+
+type UploadStep = 'prepare' | 'upload' | 'save'
+
+/** 1) minta URL upload  2) kirim file langsung ke storage  3) catat di database */
+async function uploadTugas(
+  tugasId: string,
+  file: File,
+  note: string,
+  onStep: (s: UploadStep) => void,
+  onProgress: (pct: number) => void,
+  xhrRef: React.MutableRefObject<XMLHttpRequest | null>,
+): Promise<UploadResult> {
+  onStep('prepare')
+  const { key, signedUrl } = await postJson<{ key: string; signedUrl: string }>(
+    '/api/mahasiswa/tugas/upload-url',
+    { tugasId, fileName: file.name, fileSize: file.size },
+  )
+  onStep('upload')
+  await putToStorage(signedUrl, file, onProgress, xhrRef)
+  onStep('save')
+  return postJson<UploadResult>('/api/mahasiswa/tugas/submit', {
+    tugasId, key, fileName: file.name, fileSize: file.size, fileType: file.type, note,
   })
 }
 
@@ -170,13 +203,9 @@ export function MahasiswaPertemuan() {
   // setelah submit — sebelumnya dialog memegang salinan lama sehingga tampak "belum terkirim".
   const [detailId, setDetailId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState('tugas')
-  const [submitTarget, setSubmitTarget] = useState<{ pertemuanId: string; tugasId: string } | null>(null)
+  const [uploadOpenId, setUploadOpenId] = useState<string | null>(null)
 
   const detail = useMemo(() => list.find((p) => p.id === detailId) ?? null, [list, detailId])
-  const submitTugas = useMemo(
-    () => (submitTarget ? detail?.tugas.find((t) => t.id === submitTarget.tugasId) ?? null : null),
-    [detail, submitTarget],
-  )
 
   const filtered = useMemo(() => {
     if (filter === 'all') return list
@@ -195,6 +224,7 @@ export function MahasiswaPertemuan() {
   function openDetail(p: PertemuanItem) {
     const s = pertemuanStats(p)
     setActiveTab(s.pending > 0 || p.materi.length === 0 ? 'tugas' : 'materi')
+    setUploadOpenId(null)
     setDetailId(p.id)
   }
 
@@ -336,7 +366,7 @@ export function MahasiswaPertemuan() {
       )}
 
       {/* ===================== DETAIL PERTEMUAN ===================== */}
-      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetailId(null)}>
+      <Dialog open={!!detail} onOpenChange={(o) => { if (!o) { setDetailId(null); setUploadOpenId(null) } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto p-4 sm:p-6">
           {detail && (
             <>
@@ -371,66 +401,88 @@ export function MahasiswaPertemuan() {
                     const st = tugasState(t)
                     const sub = t.submissions[0]
                     return (
-                      <div key={t.id} className="rounded-lg border bg-card p-3.5 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold leading-snug">{t.title}</div>
-                            <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1 flex-wrap">
-                              <Clock className="w-3 h-3" /> Batas: {formatDateTime(t.deadline)}
-                              {st === 'pending' && <span className="text-amber-600 font-medium">· {timeUntil(t.deadline)} lagi</span>}
-                              {st === 'overdue' && <span className="text-destructive font-medium">· sudah lewat</span>}
+                      <div key={t.id} className="rounded-xl border bg-card overflow-hidden">
+                        <div className="p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold leading-snug">{t.title}</div>
+                              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-xs">
+                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                                  st === 'overdue' ? 'bg-destructive/10 text-destructive'
+                                    : st === 'pending' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                    : 'bg-muted text-muted-foreground'
+                                }`}>
+                                  <Clock className="w-3 h-3" />
+                                  {st === 'pending' ? `${timeUntil(t.deadline)} lagi` : st === 'overdue' ? 'Sudah lewat' : 'Batas'}
+                                </span>
+                                <span className="text-muted-foreground">{formatDateTime(t.deadline)}</span>
+                              </div>
                             </div>
+                            {st === 'graded' && <Badge className="bg-emerald-600 hover:bg-emerald-600 flex-shrink-0"><Award className="w-3 h-3 mr-1" />Nilai {sub.nilai}</Badge>}
+                            {st === 'submitted' && <Badge variant="secondary" className="flex-shrink-0"><CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" />Terkumpul</Badge>}
+                            {st === 'overdue' && <Badge variant="destructive" className="flex-shrink-0">Terlewat</Badge>}
+                            {st === 'pending' && <Badge variant="outline" className="flex-shrink-0 border-amber-500 text-amber-700">Belum dikumpulkan</Badge>}
                           </div>
-                          {st === 'graded' && <Badge className="bg-emerald-600 hover:bg-emerald-600 flex-shrink-0"><Award className="w-3 h-3 mr-1" />Nilai {sub.nilai}</Badge>}
-                          {st === 'submitted' && <Badge variant="secondary" className="flex-shrink-0"><CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" />Terkumpul</Badge>}
-                          {st === 'overdue' && <Badge variant="destructive" className="flex-shrink-0">Terlewat</Badge>}
-                          {st === 'pending' && <Badge variant="outline" className="flex-shrink-0 border-amber-500 text-amber-700">Belum dikumpulkan</Badge>}
+
+                          {t.description && <p className="text-sm text-muted-foreground whitespace-pre-line line-clamp-4">{t.description}</p>}
+
+                          {t.filePath && (
+                            <a href={fileHref(t.filePath, t.fileName)} target="_blank" rel="noopener noreferrer"
+                               className="inline-flex max-w-full items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:border-primary/50 transition-colors">
+                              <Download className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                              <span className="truncate">Lampiran dosen{t.fileName ? `: ${t.fileName}` : ''}</span>
+                            </a>
+                          )}
+
+                          {sub && (
+                            <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900 p-3 text-xs space-y-1">
+                              <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                                <FileCheck2 className="w-3.5 h-3.5" /> Jawaban terkirim · {formatDateTime(sub.submittedAt)}
+                              </div>
+                              <a href={fileHref(sub.filePath, sub.fileName)} target="_blank" rel="noopener noreferrer"
+                                 className="inline-flex items-center gap-1 text-primary hover:underline break-all">
+                                <Download className="w-3 h-3 flex-shrink-0" /> {sub.fileName} ({bytesToSize(sub.fileSize)})
+                              </a>
+                              {sub.feedback && (
+                                <div className="pt-1.5 mt-1 border-t border-emerald-200/70 dark:border-emerald-900">
+                                  <span className="font-medium">Feedback dosen:</span> <span className="text-muted-foreground">{sub.feedback}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        {t.description && <p className="text-xs text-muted-foreground whitespace-pre-line line-clamp-4">{t.description}</p>}
-
-                        {t.filePath && (
-                          <a href={fileHref(t.filePath, t.fileName)} target="_blank" rel="noopener noreferrer"
-                             className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">
-                            <Download className="w-3.5 h-3.5" /> Lampiran dari dosen{t.fileName ? `: ${t.fileName}` : ''}
-                          </a>
-                        )}
-
-                        {sub && (
-                          <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900 p-2.5 text-xs space-y-1">
-                            <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-                              <FileCheck2 className="w-3.5 h-3.5" /> Jawaban terkirim · {formatDateTime(sub.submittedAt)}
-                            </div>
-                            <a href={fileHref(sub.filePath, sub.fileName)} target="_blank" rel="noopener noreferrer"
-                               className="inline-flex items-center gap-1 text-primary hover:underline break-all">
-                              <Download className="w-3 h-3 flex-shrink-0" /> {sub.fileName} ({bytesToSize(sub.fileSize)})
-                            </a>
-                            {sub.feedback && (
-                              <div className="pt-1.5 mt-1 border-t border-emerald-200/70 dark:border-emerald-900">
-                                <span className="font-medium">Feedback dosen:</span> <span className="text-muted-foreground">{sub.feedback}</span>
-                              </div>
+                        {(st === 'pending' || st === 'submitted') && (
+                          <div className="border-t bg-muted/30 px-4 py-3">
+                            {uploadOpenId === t.id ? (
+                              <UploadPanel
+                                key={t.id}
+                                tugas={t}
+                                onClose={() => setUploadOpenId(null)}
+                                onDone={(s2) => { onSubmitted(t.id, s2); setUploadOpenId(null) }}
+                              />
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant={st === 'submitted' ? 'outline' : 'default'}
+                                className="w-full sm:w-auto"
+                                onClick={() => setUploadOpenId(t.id)}
+                              >
+                                <Upload className="w-4 h-4 mr-1.5" />
+                                {st === 'submitted' ? 'Ganti file jawaban' : 'Kumpulkan tugas'}
+                              </Button>
                             )}
                           </div>
                         )}
-
-                        {(st === 'pending' || st === 'submitted') && (
-                          <Button
-                            size="sm"
-                            variant={st === 'submitted' ? 'outline' : 'default'}
-                            className="w-full sm:w-auto"
-                            onClick={() => setSubmitTarget({ pertemuanId: detail.id, tugasId: t.id })}
-                          >
-                            <Upload className="w-4 h-4 mr-1.5" />
-                            {st === 'submitted' ? 'Ganti file jawaban' : 'Kumpulkan tugas'}
-                          </Button>
-                        )}
                         {st === 'overdue' && (
-                          <p className="text-xs text-destructive flex items-center gap-1.5">
+                          <div className="border-t bg-destructive/5 px-4 py-2.5 text-xs text-destructive flex items-center gap-1.5">
                             <AlertTriangle className="w-3.5 h-3.5" /> Batas waktu sudah lewat, pengumpulan ditutup.
-                          </p>
+                          </div>
                         )}
                         {st === 'graded' && (
-                          <p className="text-xs text-muted-foreground">Tugas sudah dinilai, file tidak dapat diganti.</p>
+                          <div className="border-t bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
+                            Tugas sudah dinilai, file tidak dapat diganti.
+                          </div>
                         )}
                       </div>
                     )
@@ -466,23 +518,21 @@ export function MahasiswaPertemuan() {
         </DialogContent>
       </Dialog>
 
-      {/* ===================== UPLOAD TUGAS ===================== */}
-      {submitTugas && (
-        <UploadDialog
-          key={submitTugas.id}
-          tugas={submitTugas}
-          onClose={() => setSubmitTarget(null)}
-          onDone={(sub) => onSubmitted(submitTugas.id, sub)}
-        />
-      )}
     </div>
   )
 }
 
 // ============================================================================
-// DIALOG UPLOAD — state: idle → uploading → success | error
+// PANEL UPLOAD (inline di dalam kartu tugas — tanpa dialog bertumpuk)
+// state: idle → uploading → error   (sukses → panel ditutup, kartu menampilkan jawaban)
 // ============================================================================
-function UploadDialog({
+const STEP_LABEL: Record<UploadStep, string> = {
+  prepare: 'Menyiapkan…',
+  upload: 'Mengupload file…',
+  save: 'Menyimpan…',
+}
+
+function UploadPanel({
   tugas, onClose, onDone,
 }: {
   tugas: TugasItem
@@ -493,20 +543,18 @@ function UploadDialog({
   const [file, setFile] = useState<File | null>(null)
   const [note, setNote] = useState('')
   const [fileError, setFileError] = useState<string | null>(null)
-  const [phase, setPhase] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle')
-  const [progress, setProgress] = useState(0)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [result, setResult] = useState<Submission | null>(null)
+  const [step, setStep] = useState<UploadStep | null>(null)
+  const [progress, setProgress] = useState(0)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const xhrRef = useRef<XMLHttpRequest | null>(null)
-  const uploading = phase === 'uploading'
+  const uploading = step !== null
 
   function pick(f: File | undefined | null) {
     if (!f) return
     const err = validateClientFile(f)
     setErrorMsg(null)
-    if (phase === 'error') setPhase('idle')
     if (err) {
       setFile(null)
       setFileError(err)
@@ -519,169 +567,130 @@ function UploadDialog({
 
   async function submit() {
     if (!file || uploading) return
-    setPhase('uploading')
-    setProgress(0)
     setErrorMsg(null)
-    const fd = new FormData()
-    fd.append('tugasId', tugas.id)
-    fd.append('note', note)
-    fd.append('file', file)
+    setProgress(0)
     try {
-      const { submission, replaced } = await uploadTugas(fd, setProgress, xhrRef)
-      setResult(submission)
-      setPhase('success')
-      onDone(submission)
+      const { submission, replaced } = await uploadTugas(tugas.id, file, note, setStep, setProgress, xhrRef)
       toast.success(replaced ? 'File jawaban berhasil diganti' : 'Tugas berhasil dikumpulkan', {
         description: `${submission.fileName} · ${bytesToSize(submission.fileSize)}`,
       })
+      onDone(submission)
     } catch (e: any) {
-      setPhase('error')
+      setStep(null)
       setErrorMsg(e?.message || 'Upload gagal, coba lagi.')
     } finally {
       xhrRef.current = null
     }
   }
 
-  function cancelUpload() {
-    xhrRef.current?.abort()
-  }
-
   return (
-    <Dialog open onOpenChange={(o) => { if (!o && !uploading) onClose() }}>
-      <DialogContent className="max-w-lg p-4 sm:p-6" onInteractOutside={(e) => uploading && e.preventDefault()}>
-        {phase === 'success' && result ? (
-          <div className="py-4 text-center space-y-4">
-            <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-            </div>
-            <div>
-              <div className="text-lg font-semibold">Tugas berhasil dikumpulkan</div>
-              <div className="text-sm text-muted-foreground mt-1">{tugas.title}</div>
-            </div>
-            <div className="rounded-md bg-muted/50 p-3 text-sm text-left space-y-0.5">
-              <div className="font-medium break-all">{result.fileName}</div>
-              <div className="text-xs text-muted-foreground">{bytesToSize(result.fileSize)} · {formatDateTime(result.submittedAt)}</div>
-            </div>
-            <p className="text-xs text-muted-foreground">Anda masih bisa mengganti file sebelum batas waktu berakhir.</p>
-            <Button className="w-full" onClick={onClose}>Selesai</Button>
-          </div>
-        ) : (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-left">
-                <Upload className="w-5 h-5 text-primary" />
-                {existing ? 'Ganti file jawaban' : 'Kumpulkan tugas'}
-              </DialogTitle>
-              <DialogDescription className="text-left">
-                {tugas.title} · Batas: {formatDateTime(tugas.deadline)}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-4">
-              {existing && (
-                <div className="text-xs rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 p-2.5">
-                  File sebelumnya (<span className="font-medium break-all">{existing.fileName}</span>) akan digantikan oleh file baru.
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label>File jawaban</Label>
-                {/* input tidak lagi disembunyikan dengan `required` — penyebab form diam-diam tidak terkirim */}
-                <input
-                  ref={inputRef}
-                  id="tugas-file"
-                  type="file"
-                  className="sr-only"
-                  accept={ALLOWED_EXT.join(',')}
-                  disabled={uploading}
-                  onChange={(e) => pick(e.target.files?.[0])}
-                />
-                {!file ? (
-                  <label
-                    htmlFor="tugas-file"
-                    onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]) }}
-                    className={`flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center cursor-pointer transition-colors ${
-                      dragging ? 'border-primary bg-primary/5' : fileError ? 'border-destructive/60' : 'border-border hover:border-primary'
-                    }`}
-                  >
-                    <FileUp className="w-8 h-8 text-muted-foreground" />
-                    <div className="text-sm font-medium">Klik untuk pilih file, atau seret ke sini</div>
-                    <div className="text-xs text-muted-foreground">PDF, DOCX, PPTX, XLSX, JPG, PNG, ZIP · maks. 50 MB</div>
-                  </label>
-                ) : (
-                  <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
-                    <div className="w-10 h-10 rounded-md bg-primary/10 text-primary flex items-center justify-center flex-shrink-0"><FileText className="w-5 h-5" /></div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium break-all">{file.name}</div>
-                      <div className="text-xs text-muted-foreground">{bytesToSize(file.size)} · siap diupload</div>
-                    </div>
-                    {!uploading && (
-                      <Button type="button" variant="ghost" size="icon" aria-label="Hapus file"
-                        onClick={() => { setFile(null); setPhase('idle'); setErrorMsg(null); if (inputRef.current) inputRef.current.value = '' }}>
-                        <X className="w-4 h-4" />
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {fileError && (
-                  <p className="text-xs text-destructive flex items-start gap-1.5" role="alert">
-                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" /> {fileError}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="tugas-note">Catatan untuk dosen (opsional)</Label>
-                <Textarea id="tugas-note" rows={2} maxLength={500} value={note} disabled={uploading}
-                  onChange={(e) => setNote(e.target.value)} placeholder="Contoh: file terlampir dalam format PDF" />
-              </div>
-
-              {uploading && (
-                <div className="space-y-1.5" aria-live="polite">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 font-medium">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      {progress < 100 ? 'Mengupload file…' : 'Menyimpan…'}
-                    </span>
-                    <span className="tabular-nums text-muted-foreground">{progress}%</span>
-                  </div>
-                  <Progress value={progress} className="h-2" />
-                  <p className="text-xs text-muted-foreground">Jangan tutup halaman ini sampai selesai.</p>
-                </div>
-              )}
-
-              {phase === 'error' && errorMsg && (
-                <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm flex gap-2" role="alert">
-                  <AlertCircle className="w-4 h-4 text-destructive mt-0.5 flex-shrink-0" />
-                  <div>
-                    <div className="font-medium text-destructive">Upload gagal</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">{errorMsg}</div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <DialogFooter className="gap-2 sm:gap-2">
-              {uploading ? (
-                <Button type="button" variant="outline" onClick={cancelUpload}>Batalkan upload</Button>
-              ) : (
-                <Button type="button" variant="outline" onClick={onClose}>Batal</Button>
-              )}
-              <Button type="button" onClick={submit} disabled={!file || uploading} className="min-w-[150px]">
-                {uploading ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Mengupload…</>
-                ) : phase === 'error' ? (
-                  <><RefreshCw className="w-4 h-4 mr-2" />Coba lagi</>
-                ) : (
-                  <><Upload className="w-4 h-4 mr-2" />{existing ? 'Ganti file' : 'Kumpulkan'}</>
-                )}
-              </Button>
-            </DialogFooter>
-          </>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-medium flex items-center gap-1.5">
+          <Upload className="w-4 h-4 text-primary" />
+          {existing ? 'Ganti file jawaban' : 'Kumpulkan tugas'}
+        </div>
+        {!uploading && (
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Tutup" onClick={onClose}>
+            <X className="w-4 h-4" />
+          </Button>
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      {existing && (
+        <div className="text-xs rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 p-2.5">
+          File sebelumnya (<span className="font-medium break-all">{existing.fileName}</span>) akan digantikan.
+        </div>
+      )}
+
+      <input
+        ref={inputRef}
+        id={`tugas-file-${tugas.id}`}
+        type="file"
+        className="sr-only"
+        accept={ALLOWED_EXT.join(',')}
+        disabled={uploading}
+        onChange={(e) => pick(e.target.files?.[0])}
+      />
+      {!file ? (
+        <label
+          htmlFor={`tugas-file-${tugas.id}`}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]) }}
+          className={`flex items-center gap-3 rounded-lg border-2 border-dashed bg-background p-4 cursor-pointer transition-colors ${
+            dragging ? 'border-primary bg-primary/5' : fileError ? 'border-destructive/60' : 'border-border hover:border-primary'
+          }`}
+        >
+          <FileUp className="w-6 h-6 text-muted-foreground flex-shrink-0" />
+          <div className="min-w-0">
+            <div className="text-sm font-medium">Pilih file atau seret ke sini</div>
+            <div className="text-xs text-muted-foreground">PDF, DOCX, PPTX, XLSX, JPG, PNG, ZIP · maks. 50 MB</div>
+          </div>
+        </label>
+      ) : (
+        <div className="flex items-center gap-3 rounded-lg border bg-background p-3">
+          <div className="w-9 h-9 rounded-md bg-primary/10 text-primary flex items-center justify-center flex-shrink-0"><FileText className="w-4 h-4" /></div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium break-all">{file.name}</div>
+            <div className="text-xs text-muted-foreground">{bytesToSize(file.size)}</div>
+          </div>
+          {!uploading && (
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Hapus file"
+              onClick={() => { setFile(null); setErrorMsg(null); if (inputRef.current) inputRef.current.value = '' }}>
+              <X className="w-4 h-4" />
+            </Button>
+          )}
+        </div>
+      )}
+      {fileError && (
+        <p className="text-xs text-destructive flex items-start gap-1.5" role="alert">
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" /> {fileError}
+        </p>
+      )}
+
+      <Textarea rows={2} maxLength={500} value={note} disabled={uploading}
+        onChange={(e) => setNote(e.target.value)} placeholder="Catatan untuk dosen (opsional)" aria-label="Catatan untuk dosen" />
+
+      {uploading && (
+        <div className="space-y-1.5" aria-live="polite">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              {step ? STEP_LABEL[step] : ''}
+            </span>
+            {step === 'upload' && <span className="tabular-nums text-muted-foreground">{progress}%</span>}
+          </div>
+          <Progress value={step === 'upload' ? progress : step === 'save' ? 100 : 3} className="h-2" />
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm flex gap-2" role="alert">
+          <AlertCircle className="w-4 h-4 text-destructive mt-0.5 flex-shrink-0" />
+          <div>
+            <div className="font-medium text-destructive">Upload gagal</div>
+            <div className="text-xs text-muted-foreground mt-0.5">{errorMsg}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        {uploading ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => xhrRef.current?.abort()}>Batalkan upload</Button>
+        ) : (
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>Batal</Button>
+        )}
+        <Button type="button" size="sm" onClick={submit} disabled={!file || uploading} className="sm:min-w-[140px]">
+          {uploading ? (
+            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Mengupload…</>
+          ) : errorMsg ? (
+            <><RefreshCw className="w-4 h-4 mr-2" />Coba lagi</>
+          ) : (
+            <><Upload className="w-4 h-4 mr-2" />{existing ? 'Ganti file' : 'Kumpulkan'}</>
+          )}
+        </Button>
+      </div>
+    </div>
   )
 }

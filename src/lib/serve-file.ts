@@ -5,7 +5,7 @@
 // jadi cepat dan tidak membebani function serverless.
 import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/session'
-import { createSignedUrl, toStorageKey } from '@/lib/storage'
+import { createSignedUrl, toStorageKey, isPublicKey, publicFileUrl } from '@/lib/storage'
 
 // Tipe yang aman dibuka langsung di browser. Selain ini → diunduh.
 const INLINE_EXT = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt'])
@@ -21,6 +21,17 @@ export async function serveStoredFile(rawPath: string, displayName?: string | nu
   const ext = dot > -1 ? key.slice(dot).toLowerCase() : ''
   const inline = INLINE_EXT.has(ext)
   const safeName = displayName ? displayName.replace(/[\r\n"\\/]/g, '_').slice(0, 150) : undefined
+
+  // Lampiran dosen (bucket public): langsung ke URL publik, tidak perlu signing.
+  // Menjaga link lama /api/files/... tetap jalan.
+  if (isPublicKey(key)) {
+    const res = NextResponse.redirect(
+      publicFileUrl(key, inline ? undefined : safeName || key.split('/')[1]),
+      302,
+    )
+    res.headers.set('Cache-Control', 'private, max-age=300')
+    return res
+  }
 
   try {
     const url = await createSignedUrl(key, {

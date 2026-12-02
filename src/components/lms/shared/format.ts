@@ -69,8 +69,18 @@ export function statusBadge(status: string): { label: string; variant: 'default'
 
 export const DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']
 
+// Lampiran dosen (folder tugas & materi) ada di bucket PUBLIC Supabase → link langsung,
+// tanpa lewat server. Butuh NEXT_PUBLIC_SUPABASE_URL di .env (restart dev server
+// setelah diubah). Kalau belum di-set, otomatis kembali ke /api/files/...
+const PUBLIC_BASE = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '')
+const PUBLIC_BUCKET = process.env.NEXT_PUBLIC_SUPABASE_PUBLIC_BUCKET || 'lms-uploads'
+const PUBLIC_FOLDERS = ['tugas', 'materi']
+const INLINE_EXT = ['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt']
+
 /**
- * URL untuk membuka/mengunduh file dari Supabase Storage (lewat /api/files).
+ * URL untuk membuka/mengunduh file.
+ * - tugas/materi  → URL publik Supabase langsung (cepat, tanpa panggilan API)
+ * - submissions/absensi (private) → /api/files (cek login + signed URL)
  * Menerima format lama (`/uploads/x/y`, `/api/uploads/x/y`) maupun key baru (`x/y`).
  * `fileName` (nama asli) dipakai sebagai nama file saat diunduh.
  */
@@ -82,5 +92,14 @@ export function fileHref(filePath: string | null | undefined, fileName?: string 
     .replace(/^\/?files\//, '')
     .replace(/^\/+/, '')
   const path = key.split('/').map(encodeURIComponent).join('/')
+
+  const folder = key.split('/')[0]
+  if (PUBLIC_BASE && PUBLIC_FOLDERS.includes(folder)) {
+    const dot = key.lastIndexOf('.')
+    const ext = dot > -1 ? key.slice(dot).toLowerCase() : ''
+    const download = !INLINE_EXT.includes(ext) && fileName ? `?download=${encodeURIComponent(fileName)}` : ''
+    return `${PUBLIC_BASE}/storage/v1/object/public/${PUBLIC_BUCKET}/${path}${download}`
+  }
+
   return `/api/files/${path}${fileName ? `?name=${encodeURIComponent(fileName)}` : ''}`
 }
