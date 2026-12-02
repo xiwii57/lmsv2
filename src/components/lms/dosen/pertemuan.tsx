@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/pertemuan.tsx
 'use client'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -16,7 +17,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
-import { formatDateTime, formatDate, bytesToSize } from '@/components/lms/shared/format'
+import { formatDateTime, formatDate, bytesToSize, fileHref } from '@/components/lms/shared/format'
 import {
   CalendarDays, Plus, Trash2, Upload, FileText, FileUp, Download, Loader2,
   AlertCircle, BookOpen, Pencil, ChevronRight, FileCheck, Clock,
@@ -648,7 +649,7 @@ export function DosenPertemuan() {
                           </div>
                           <div className="flex items-center gap-1 flex-shrink-0">
                             <a
-                              href={m.filePath.startsWith('/api') ? m.filePath : `/api${m.filePath}`}
+                              href={fileHref(m.filePath, m.fileName)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent"
@@ -744,7 +745,7 @@ export function DosenPertemuan() {
                           </div>
                           {t.filePath && (
                             <a
-                              href={t.filePath.startsWith('/api') ? t.filePath : `/api${t.filePath}`}
+                              href={fileHref(t.filePath, t.fileName)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent flex-shrink-0"
@@ -916,4 +917,4 @@ export function DosenPertemuan() {
       </AlertDialog>
     </div>
   )
-} 
+}

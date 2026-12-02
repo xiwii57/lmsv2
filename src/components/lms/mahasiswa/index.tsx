@@ -1,13 +1,27 @@
+// /src/components/lms/mahasiswa/index.tsx
 'use client'
 import { useEffect } from 'react'
 import { DashboardShell } from '@/components/lms/shared/shell'
 import { useUIStore } from '@/lib/store'
 import { LayoutDashboard, FileText, FileCheck, CalendarDays, ClipboardCheck } from 'lucide-react'
+import dynamic from 'next/dynamic'
+import { Skeleton } from '@/components/ui/skeleton'
 import { MahasiswaDashboard } from './dashboard'
-import { MahasiswaPertemuan } from './pertemuan'
-import { MahasiswaUjian } from './ujian'
-import { MahasiswaJadwal } from './jadwal'
-import { MahasiswaAbsensi } from './absensi'
+
+// Halaman selain dashboard dimuat saat dibuka (code-splitting): jsQR (absensi),
+// exam-runner + anti-cheat (ujian) tidak ikut diunduh di awal.
+function PageSkeleton() {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-10 w-64" />
+      {[0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}
+    </div>
+  )
+}
+const MahasiswaPertemuan = dynamic(() => import('./pertemuan').then((m) => m.MahasiswaPertemuan), { ssr: false, loading: PageSkeleton })
+const MahasiswaUjian = dynamic(() => import('./ujian').then((m) => m.MahasiswaUjian), { ssr: false, loading: PageSkeleton })
+const MahasiswaJadwal = dynamic(() => import('./jadwal').then((m) => m.MahasiswaJadwal), { ssr: false, loading: PageSkeleton })
+const MahasiswaAbsensi = dynamic(() => import('./absensi').then((m) => m.MahasiswaAbsensi), { ssr: false, loading: PageSkeleton })
 
 // Tugas sekarang jadi sub-feature dari Pertemuan (akses via dialog di halaman Pertemuan)
 const NAV_ITEMS = [
@@ -51,4 +65,4 @@ export function MahasiswaApp() {
       {page}
     </DashboardShell>
   )
-} 
+}

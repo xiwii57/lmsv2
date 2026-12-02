@@ -1,5 +1,5 @@
+// /src/components/lms/mahasiswa/dashboard.tsx
 'use client'
-import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, StatCard, EmptyState } from '@/components/lms/shared/ui'
 import { formatDate, formatTime, timeUntil, statusBadge, DAYS } from '@/components/lms/shared/format'
 import { useAuthStore, useUIStore } from '@/lib/store'
-import { fetchWithCache } from '@/lib/client-cache'
+import { useCachedFetch } from '@/lib/use-cached-fetch'
 import { BookOpen, FileText, FileCheck, Clock, CalendarDays, ArrowRight, AlertCircle } from 'lucide-react'
 
 interface DashboardData {
@@ -20,47 +20,11 @@ interface DashboardData {
 export function MahasiswaDashboard() {
   const { user } = useAuthStore()
   const { setPage } = useUIStore()
-  const [data, setData] = useState<DashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    const cacheKey = `mhs-dashboard-${user?.id}`
-    let cancelled = false
-
-    async function load() {
-      try {
-        const { data: cached, isStale, fresh } = await fetchWithCache<DashboardData>(
-          cacheKey,
-          '/api/mahasiswa/dashboard',
-        )
-        if (cancelled) return
-
-        // Kalau ada cache (fresh atau stale), langsung render — tidak perlu loading spinner
-        if (cached) {
-          setData(cached)
-          setLoading(false)
-        }
-
-        // Kalau ada fresh data dari server, update state
-        if (fresh) {
-          setData(fresh)
-        } else if (!cached) {
-          // Tidak ada cache dan tidak ada fresh data — baru pertama load
-          setLoading(false)
-        }
-      } catch (e: any) {
-        if (!cancelled) {
-          setError(e.message)
-          setLoading(false)
-        }
-      }
-    }
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [user?.id])
+  const { data, loading, error } = useCachedFetch<DashboardData>(
+    `mhs-dashboard-${user?.id}`,
+    '/api/mahasiswa/dashboard',
+    60_000,
+  )
 
   if (loading) {
     return (

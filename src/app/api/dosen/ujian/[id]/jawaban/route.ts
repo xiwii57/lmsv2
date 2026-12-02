@@ -1,3 +1,4 @@
+// /src/app/api/dosen/ujian/[id]/jawaban/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -70,7 +71,7 @@ export async function GET(
       }
     })
 
-    return NextResponse.json({ grouped: result, jawaban: allJawaban })
+    return NextResponse.json({ grouped: result })
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }

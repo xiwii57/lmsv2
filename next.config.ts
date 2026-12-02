@@ -1,4 +1,15 @@
+// /next.config.ts
 import type { NextConfig } from "next";
+
+// File upload disimpan di Supabase Storage dan dibuka lewat signed URL (redirect),
+// jadi origin Supabase harus diizinkan di CSP (gambar/preview & koneksi).
+const supabaseOrigin = (() => {
+  try {
+    return process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : ''
+  } catch {
+    return ''
+  }
+})()
 
 const nextConfig: NextConfig = {
   typescript: {
@@ -52,7 +63,7 @@ const nextConfig: NextConfig = {
           // Restrict browser features
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(self)' },
           // Basic CSP — block inline scripts from external sources
-          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none';" },
+          { key: 'Content-Security-Policy', value: `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${supabaseOrigin}; font-src 'self' data:; connect-src 'self' ${supabaseOrigin}; frame-ancestors 'none';` },
           // HSTS — force HTTPS in production
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
           // Cross-Origin policies

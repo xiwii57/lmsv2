@@ -1,12 +1,10 @@
+// /src/app/api/dosen/tugas/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
-import { writeFile, mkdir, unlink } from 'fs/promises'
-import path from 'path'
-import { getUploadDir } from '@/lib/upload-path'
-
-const UPLOAD_DIR = getUploadDir('tugas')
+import { uploadFile, removeFile } from '@/lib/storage'
+import { validateFile, validateFileContent } from '@/lib/security'
 
 export async function GET(
   _req: NextRequest,
@@ -69,32 +67,35 @@ export async function PUT(
     }
 
     if (file && file.size > 0) {
-      // Remove old file if exists
-      if (existing.filePath) {
-        const oldPath = path.join(UPLOAD_DIR, path.basename(existing.filePath))
-        try {
-          await unlink(oldPath)
-        } catch {}
+      const fileValidation = validateFile(file)
+      if (!fileValidation.valid) {
+        return NextResponse.json({ error: fileValidation.error }, { status: 400 })
       }
-      await mkdir(UPLOAD_DIR, { recursive: true })
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      const uniqueName = `${Date.now()}-${safeName}`
-      const fullDiskPath = path.join(UPLOAD_DIR, uniqueName)
-      const arrayBuffer = await file.arrayBuffer()
-      await writeFile(fullDiskPath, Buffer.from(arrayBuffer))
+      const contentValidation = await validateFileContent(file)
+      if (!contentValidation.valid) {
+        return NextResponse.json({ error: contentValidation.error }, { status: 400 })
+      }
+      // Upload yang baru dulu; file lama dihapus setelah DB berhasil diupdate
+      data.filePath = await uploadFile('tugas', file)
       data.fileName = file.name
-      data.filePath = `/uploads/tugas/${uniqueName}`
       data.fileSize = file.size
       data.fileType = file.type || null
     }
 
-    const tugas = await db.tugas.update({
-      where: { id },
-      data,
-      include: {
-        dosenAjar: { include: { mataKuliah: true, kelas: true } },
-      },
-    })
+    let tugas
+    try {
+      tugas = await db.tugas.update({
+        where: { id },
+        data,
+        include: {
+          dosenAjar: { include: { mataKuliah: true, kelas: true } },
+        },
+      })
+    } catch (err) {
+      if (data.filePath) await removeFile(data.filePath)
+      throw err
+    }
+    if (data.filePath && existing.filePath) await removeFile(existing.filePath)
 
     await logAction(session.id, 'UPDATE_TUGAS', `Update tugas ${id}`, 'INFO')
     return NextResponse.json({ tugas })
@@ -119,18 +120,18 @@ export async function DELETE(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    // Remove file from disk if exists
-    if (existing.filePath) {
-      const filePath = path.join(UPLOAD_DIR, path.basename(existing.filePath))
-      try {
-        await unlink(filePath)
-      } catch {}
-    }
+    const subs = await db.tugasSubmission.findMany({
+      where: { tugasId: id },
+      select: { filePath: true },
+    })
 
     await db.tugas.delete({ where: { id } })
+    // File tugas dosen + semua file submission mahasiswa ikut dihapus dari storage
+    await removeFile(existing.filePath)
+    await Promise.all(subs.map((x) => removeFile(x.filePath)))
     await logAction(session.id, 'DELETE_TUGAS', `Delete tugas ${existing.title}`, 'INFO')
     return NextResponse.json({ success: true })
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-} 
+}

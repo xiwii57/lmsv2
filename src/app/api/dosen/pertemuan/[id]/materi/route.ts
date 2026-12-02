@@ -1,18 +1,10 @@
+// /src/app/api/dosen/pertemuan/[id]/materi/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
-import { writeFile, mkdir } from 'fs/promises'
-import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
-import path from 'path'
-import { getUploadDir } from '@/lib/upload-path'
-
-// Vercel production: /tmp writable, dev: project root
-const UPLOAD_DIR = getUploadDir('materi')
-
-async function ensureUploadDir() {
-  await mkdir(UPLOAD_DIR, { recursive: true })
-}
+import { validateFile, validateFileContent } from '@/lib/security'
+import { uploadFile, removeFile } from '@/lib/storage'
 
 // ============================================================================
 // POST - upload materi file untuk pertemuan
@@ -77,34 +69,35 @@ export async function POST(
       return NextResponse.json({ error: contentValidation.error }, { status: 400 })
     }
 
-    // Save file
-    await ensureUploadDir()
-    const safeName = sanitizeFilename(file.name)
-    const uniqueName = `${Date.now()}-${safeName}`
-    const fullDiskPath = path.join(UPLOAD_DIR, uniqueName)
-    const arrayBuffer = await file.arrayBuffer()
-    await writeFile(fullDiskPath, Buffer.from(arrayBuffer))
+    // Simpan file ke Supabase Storage
+    const storageKey = await uploadFile('materi', file)
 
-    // Save to database
-    const materi = await db.materiPertemuan.create({
-      data: {
-        pertemuanId: id,
-        title: title.trim(),
-        fileName: file.name,
-        filePath: `/uploads/materi/${uniqueName}`,
-        fileSize: file.size,
-        fileType: file.type || null,
-      },
-      select: {
-        id: true,
-        title: true,
-        fileName: true,
-        filePath: true,
-        fileSize: true,
-        fileType: true,
-        createdAt: true,
-      },
-    })
+    // Simpan ke database (kalau gagal, file di storage dibersihkan)
+    let materi
+    try {
+      materi = await db.materiPertemuan.create({
+        data: {
+          pertemuanId: id,
+          title: title.trim(),
+          fileName: file.name,
+          filePath: storageKey,
+          fileSize: file.size,
+          fileType: file.type || null,
+        },
+        select: {
+          id: true,
+          title: true,
+          fileName: true,
+          filePath: true,
+          fileSize: true,
+          fileType: true,
+          createdAt: true,
+        },
+      })
+    } catch (err) {
+      await removeFile(storageKey)
+      throw err
+    }
 
     logAction(
       session.id,
@@ -117,4 +110,4 @@ export async function POST(
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-} 
+}

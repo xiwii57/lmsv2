@@ -1,3 +1,4 @@
+// /src/app/api/dosen/mahasiswa/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -11,30 +12,23 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const dosenAjarId = searchParams.get('dosenAjarId')
 
-    // Determine which dosenAjar belong to this dosen
-    const dosenAjarList = await db.dosenAjar.findMany({
-      where: { dosenId: session.id },
-      select: { id: true, kelasId: true, mataKuliahId: true },
-    })
-
-    if (dosenAjarList.length === 0) {
-      return NextResponse.json({ mahasiswa: [] })
-    }
-
-    // If dosenAjarId specified, ensure it belongs to this dosen
-    let kelasIds: string[]
+    // Dengan dosenAjarId: validasi kepemilikan (1 query). Tanpa: pakai filter relasi (0 query tambahan).
+    let kelasFilter: any
     if (dosenAjarId) {
-      const da = dosenAjarList.find((d) => d.id === dosenAjarId)
+      const da = await db.dosenAjar.findFirst({
+        where: { id: dosenAjarId, dosenId: session.id },
+        select: { kelasId: true },
+      })
       if (!da) {
         return NextResponse.json({ error: 'dosenAjarId tidak milik dosen ini' }, { status: 403 })
       }
-      kelasIds = [da.kelasId]
+      kelasFilter = { kelasId: da.kelasId }
     } else {
-      kelasIds = Array.from(new Set(dosenAjarList.map((d) => d.kelasId)))
+      kelasFilter = { kelas: { dosenAjar: { some: { dosenId: session.id } } } }
     }
 
     const mhsKelas = await db.mahasiswaKelas.findMany({
-      where: { kelasId: { in: kelasIds } },
+      where: kelasFilter,
       include: {
         mahasiswa: {
           select: {

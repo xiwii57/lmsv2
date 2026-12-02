@@ -1,3 +1,4 @@
+// /src/components/lms/mahasiswa/jadwal.tsx
 'use client'
 import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -29,7 +30,7 @@ export function MahasiswaJadwal() {
       .finally(() => setLoading(false))
   }, [])
 
-  function handleDownloadPDF() {
+  async function handleDownloadPDF() {
     if (!data || data.dosenAjar.length === 0) {
       toast.error('Tidak ada jadwal untuk di-download')
       return
@@ -37,7 +38,7 @@ export function MahasiswaJadwal() {
     setGenerating(true)
     try {
       const kelasName = data.kelas?.[0]?.name || ''
-      generateSchedulePDF(data.dosenAjar, {
+      await generateSchedulePDF(data.dosenAjar, {
         name: user?.name || 'Mahasiswa',
         nim: user?.nim,
         kelas: kelasName,
@@ -168,4 +169,4 @@ export function MahasiswaJadwal() {
       )}
     </div>
   )
-} 
+}

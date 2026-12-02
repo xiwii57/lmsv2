@@ -1,5 +1,7 @@
+// /src/lib/store.ts
 'use client'
 import { create } from 'zustand'
+import { clearAllCache } from '@/lib/client-cache'
 
 export type Role = 'ADMIN' | 'DOSEN' | 'MAHASISWA' | 'OPERATOR'
 
@@ -34,6 +36,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
     } catch {}
+    // Bersihkan cache data user (localStorage) supaya tidak terbaca user lain
+    // yang login di browser yang sama.
+    clearAllCache()
     set({ user: null })
     if (typeof window !== 'undefined') {
       window.location.href = '/'
@@ -43,7 +48,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const res = await fetch('/api/auth/session', { credentials: 'include' })
       const data = await res.json()
-      set({ user: data.user || null, loading: false })
+      const user: SessionUser | null = data.user || null
+      // Ganti akun / sesi habis lalu login sebagai orang lain → buang cache lama
+      try {
+        const last = localStorage.getItem('lms_cache_uid')
+        if (user && last && last !== user.id) clearAllCache()
+        if (user) localStorage.setItem('lms_cache_uid', user.id)
+        else clearAllCache()
+      } catch {}
+      set({ user, loading: false })
     } catch {
       set({ user: null, loading: false })
     }

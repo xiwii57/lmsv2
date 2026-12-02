@@ -1,3 +1,4 @@
+// /src/components/lms/mahasiswa/ujian.tsx
 'use client'
 import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -55,6 +56,8 @@ export function MahasiswaUjian() {
     let cancelled = false
     async function load() {
       try {
+        // Sessions di-fetch PARALEL dengan daftar ujian (sebelumnya menunggu satu per satu)
+        const sessionsReq = fetch('/api/mahasiswa/ujian/sessions', { credentials: 'include' })
         // Pakai cache untuk instant render kalau sudah pernah load
         const { data: cached, fresh } = await fetchWithCache<{ ujian: Ujian[] }>(
           'mhs-ujian',
@@ -69,7 +72,7 @@ export function MahasiswaUjian() {
           setUjian(fresh.ujian)
         }
         // Fetch sessions terpisah (tidak di-cache karena bisa berubah saat submit)
-        const sRes = await fetch('/api/mahasiswa/ujian/sessions', { credentials: 'include' })
+        const sRes = await sessionsReq
         const sd = await sRes.json()
         if (!cancelled) setSessions(sd.sessions || [])
       } catch (e: any) {

@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/absensi.tsx
 'use client'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
@@ -27,7 +28,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
-import { formatDate, formatDateTime, statusBadge, bytesToSize } from '@/components/lms/shared/format'
+import { formatDate, formatDateTime, statusBadge, bytesToSize, fileHref } from '@/components/lms/shared/format'
 import { toast } from 'sonner'
 
 interface MataKuliah { id: string; name: string; code: string }
@@ -607,7 +608,7 @@ export function DosenAbsensi() {
                       {/* Show uploaded file (surat sakit / bukti izin) */}
                       {r.filePath && (
                         <a
-                          href={r.filePath}
+                          href={fileHref(r.filePath, r.fileName)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs text-primary hover:underline"

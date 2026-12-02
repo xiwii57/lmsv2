@@ -1,11 +1,10 @@
+// /src/app/api/dosen/pertemuan/[id]/materi/[materiId]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
-import { unlink } from 'fs/promises'
-import path from 'path'
+import { removeFile } from '@/lib/storage'
 
-const UPLOAD_DIR = process.env.NODE_ENV === 'production' ? '/tmp/uploads/materi' : path.join(process.cwd(), 'uploads', 'materi')
 
 // ============================================================================
 // DELETE - hapus materi file dari pertemuan
@@ -53,20 +52,9 @@ export async function DELETE(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    // Hapus file dari filesystem (best effort — kalau gagal, tetap hapus record)
-    if (materi.filePath) {
-      const fileName = materi.filePath.split('/').pop()
-      if (fileName) {
-        try {
-          await unlink(path.join(UPLOAD_DIR, fileName))
-        } catch {
-          // File tidak ada atau sudah dihapus — ignore, tetap hapus record DB
-        }
-      }
-    }
-
-    // Hapus record dari database
+    // Hapus record dari database, lalu file dari Supabase Storage (best effort)
     await db.materiPertemuan.delete({ where: { id: materiId } })
+    await removeFile(materi.filePath)
 
     logAction(
       session.id,
@@ -79,4 +67,4 @@ export async function DELETE(
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-} 
+}

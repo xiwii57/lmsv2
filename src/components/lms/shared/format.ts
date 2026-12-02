@@ -1,3 +1,4 @@
+// /src/components/lms/shared/format.ts
 'use client'
 // Helper functions for formatting
 
@@ -67,3 +68,19 @@ export function statusBadge(status: string): { label: string; variant: 'default'
 }
 
 export const DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']
+
+/**
+ * URL untuk membuka/mengunduh file dari Supabase Storage (lewat /api/files).
+ * Menerima format lama (`/uploads/x/y`, `/api/uploads/x/y`) maupun key baru (`x/y`).
+ * `fileName` (nama asli) dipakai sebagai nama file saat diunduh.
+ */
+export function fileHref(filePath: string | null | undefined, fileName?: string | null): string {
+  if (!filePath) return '#'
+  const key = filePath
+    .replace(/^\/?api\//, '')
+    .replace(/^\/?uploads\//, '')
+    .replace(/^\/?files\//, '')
+    .replace(/^\/+/, '')
+  const path = key.split('/').map(encodeURIComponent).join('/')
+  return `/api/files/${path}${fileName ? `?name=${encodeURIComponent(fileName)}` : ''}`
+}

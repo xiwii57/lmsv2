@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/ujian.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -33,6 +34,7 @@ import {
 } from '@/components/lms/shared/format'
 import { useUIStore } from '@/lib/store'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface MataKuliah { id: string; name: string; code: string }
 interface Kelas { id: string; name: string }
@@ -178,7 +180,7 @@ export function DosenUjian() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/dosen/ujian', { credentials: 'include' })
+      const res = await adminFetch('/api/dosen/ujian', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat ujian')
       setUjianList(json.ujian || [])
@@ -194,7 +196,7 @@ export function DosenUjian() {
 
   const loadDosenAjar = useCallback(async () => {
     try {
-      const res = await fetch('/api/dosen/dosen-ajar', { credentials: 'include' })
+      const res = await adminFetch('/api/dosen/dosen-ajar', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat dosenAjar')
       setDosenAjarList(json.dosenAjar || [])
@@ -231,7 +233,7 @@ export function DosenUjian() {
       setJawabLoading(true)
       setJawabanGroups([])
       try {
-        const res = await fetch(`/api/dosen/ujian/${u.id}/jawaban`, { credentials: 'include' })
+        const res = await adminFetch(`/api/dosen/ujian/${u.id}/jawaban`, { credentials: 'include' })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Gagal memuat jawaban')
         setJawabanGroups(json.grouped || [])
@@ -278,7 +280,7 @@ export function DosenUjian() {
 
   async function openEdit(u: UjianRow) {
     try {
-      const res = await fetch(`/api/dosen/ujian/${u.id}`, { credentials: 'include' })
+      const res = await adminFetch(`/api/dosen/ujian/${u.id}`, { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat detail ujian')
       const d: UjianDetail = json.ujian
@@ -370,7 +372,7 @@ export function DosenUjian() {
       }
       const url = editing ? `/api/dosen/ujian/${editing.id}` : '/api/dosen/ujian'
       const method = editing ? 'PUT' : 'POST'
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -391,7 +393,7 @@ export function DosenUjian() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/dosen/ujian/${deletingId}`, {
+      const res = await adminFetch(`/api/dosen/ujian/${deletingId}`, {
         method: 'DELETE', credentials: 'include',
       })
       const json = await res.json()
@@ -410,7 +412,7 @@ export function DosenUjian() {
     setSessionLoading(true)
     setSessions([])
     try {
-      const res = await fetch(`/api/dosen/ujian/${u.id}/sessions`, { credentials: 'include' })
+      const res = await adminFetch(`/api/dosen/ujian/${u.id}/sessions`, { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat sesi')
       setSessions(json.sessions || [])
@@ -425,7 +427,7 @@ export function DosenUjian() {
     if (!sessionUjian) return
     try {
       setReopeningId(sessionId)
-      const res = await fetch(`/api/dosen/ujian/${sessionUjian.id}/sessions/${sessionId}/open`, {
+      const res = await adminFetch(`/api/dosen/ujian/${sessionUjian.id}/sessions/${sessionId}/open`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -450,7 +452,7 @@ export function DosenUjian() {
     setJawabanGroups([])
     setSelectedMahasiswaId(null)
     try {
-      const res = await fetch(`/api/dosen/ujian/${u.id}/jawaban`, { credentials: 'include' })
+      const res = await adminFetch(`/api/dosen/ujian/${u.id}/jawaban`, { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat jawaban')
       setJawabanGroups(json.grouped || [])
@@ -482,7 +484,7 @@ export function DosenUjian() {
     if (!jawabUjian) return
     try {
       setJawabSavingId(jawabanId)
-      const res = await fetch(`/api/dosen/ujian/${jawabUjian.id}/jawaban/${jawabanId}`, {
+      const res = await adminFetch(`/api/dosen/ujian/${jawabUjian.id}/jawaban/${jawabanId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

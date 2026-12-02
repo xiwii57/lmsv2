@@ -1,3 +1,4 @@
+// /src/app/api/dosen/absensi/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -13,32 +14,15 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const dosenAjarId = searchParams.get('dosenAjarId')
 
-    const dosenAjarList = await db.dosenAjar.findMany({
-      where: { dosenId: session.id },
-      select: { id: true },
-    })
-    const dosenAjarIds = dosenAjarList.map((d) => d.id)
+    const where: any = { dosenAjar: { dosenId: session.id } }
+    if (dosenAjarId) where.dosenAjarId = dosenAjarId
 
-    const where: any = { dosenAjarId: { in: dosenAjarIds } }
-    if (dosenAjarId && dosenAjarIds.includes(dosenAjarId)) {
-      where.dosenAjarId = dosenAjarId
-    }
-
-    // Auto-expire
+    // Auto-expire: satu updateMany (sebelumnya findMany + filter + updateMany)
     const now = new Date()
-    const openSessions = await db.absensi.findMany({
-      where: { ...where, status: 'OPEN' },
-      select: { id: true, expiresAt: true },
+    await db.absensi.updateMany({
+      where: { ...where, status: 'OPEN', expiresAt: { lt: now } },
+      data: { status: 'EXPIRED', closedAt: now },
     })
-    const toExpireIds = openSessions
-      .filter((s) => s.expiresAt && new Date(s.expiresAt) < now)
-      .map((s) => s.id)
-    if (toExpireIds.length > 0) {
-      await db.absensi.updateMany({
-        where: { id: { in: toExpireIds } },
-        data: { status: 'EXPIRED', closedAt: now },
-      })
-    }
 
     const absensi = await db.absensi.findMany({
       where,

@@ -1,5 +1,5 @@
+// /src/components/lms/mahasiswa/schedule-pdf.ts
 'use client'
-import jsPDF from 'jspdf'
 
 interface ScheduleItem {
   id: string
@@ -13,10 +13,12 @@ interface ScheduleItem {
 
 const DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']
 
-export function generateSchedulePDF(
+export async function generateSchedulePDF(
   schedule: ScheduleItem[],
   userInfo: { name: string; nim?: string | null; kelas?: string }
 ) {
+  // jsPDF (~300KB) hanya diunduh saat tombol "Download PDF" ditekan
+  const { default: jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
   const pageHeight = doc.internal.pageSize.getHeight()

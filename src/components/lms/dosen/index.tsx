@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/index.tsx
 'use client'
 import { useEffect } from 'react'
 import {
@@ -5,6 +6,7 @@ import {
 } from 'lucide-react'
 import { DashboardShell } from '@/components/lms/shared/shell'
 import { useUIStore } from '@/lib/store'
+import { adminFetch } from '@/lib/client-cache'
 import { DosenDashboard } from './dashboard'
 import { DosenMahasiswa } from './mahasiswa'
 import { DosenPertemuan } from './pertemuan'
@@ -24,6 +26,12 @@ const NAV_ITEMS = [
 
 export function DosenApp() {
   const { currentPage, setPage } = useUIStore()
+
+  // Daftar kelas yang diampu dipakai 4 halaman (Mahasiswa, Absensi, Ujian, Tugas).
+  // Diambil sekali di awal, halaman lain memakai cache memori.
+  useEffect(() => {
+    void adminFetch('/api/dosen/dosen-ajar').catch(() => {})
+  }, [])
 
   // Reset to default if invalid or stale
   // Auto-redirect dari 'dosen-tugas' (lama) ke 'dosen-pertemuan' (baru)

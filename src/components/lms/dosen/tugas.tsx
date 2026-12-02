@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/tugas.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -26,7 +27,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
-import { formatDateTime, timeUntil, bytesToSize } from '@/components/lms/shared/format'
+import { formatDateTime, timeUntil, bytesToSize, fileHref } from '@/components/lms/shared/format'
 import { toast } from 'sonner'
 
 interface MataKuliah { id: string; name: string; code: string }
@@ -566,7 +567,7 @@ function SubmissionCard({
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <a
-          href={sub.filePath ? `/api${sub.filePath}` : '#'}
+          href={fileHref(sub.filePath, sub.fileName)}
           download
           target="_blank"
           rel="noopener noreferrer"

@@ -1,3 +1,4 @@
+// /prisma/schema.prisma
 // Prisma schema for LMS Ujian Online
 
 generator client {
@@ -140,6 +141,7 @@ model MahasiswaKelas {
   kelas     Kelas @relation(fields: [kelasId], references: [id], onDelete: Cascade)
 
   @@unique([mahasiswaId, kelasId])
+  @@index([kelasId])
 }
 
 model Tugas {
@@ -184,6 +186,7 @@ model TugasSubmission {
   mahasiswa  User  @relation(fields: [mahasiswaId], references: [id], onDelete: Cascade)
 
   @@unique([tugasId, mahasiswaId])
+  @@index([mahasiswaId])
 }
 
 model Absensi {

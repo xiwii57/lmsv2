@@ -1,3 +1,4 @@
+// /src/app/api/dosen/ujian/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -21,19 +22,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const dosenAjarId = searchParams.get('dosenAjarId')
 
-    const dosenAjarList = await db.dosenAjar.findMany({
-      where: { dosenId: session.id },
-      select: { id: true },
-    })
-    const dosenAjarIds = dosenAjarList.map((d) => d.id)
-
+    // Satu query: ujian milik dosen ini; dosenAjarId yang bukan miliknya otomatis tidak cocok.
     const where: any = { dosenId: session.id }
-    if (dosenAjarId) {
-      if (!dosenAjarIds.includes(dosenAjarId)) {
-        return NextResponse.json({ error: 'dosenAjar tidak milik dosen ini' }, { status: 403 })
-      }
-      where.dosenAjarId = dosenAjarId
-    }
+    if (dosenAjarId) where.dosenAjarId = dosenAjarId
 
     const ujian = await db.ujian.findMany({
       where,

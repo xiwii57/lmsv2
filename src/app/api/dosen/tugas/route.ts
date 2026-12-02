@@ -1,17 +1,10 @@
+// /src/app/api/dosen/tugas/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
-import { writeFile, mkdir } from 'fs/promises'
-import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
-import path from 'path'
-import { getUploadDir } from '@/lib/upload-path'
-
-const UPLOAD_DIR = getUploadDir('tugas')
-
-async function ensureUploadDir() {
-  await mkdir(UPLOAD_DIR, { recursive: true })
-}
+import { validateFile, validateFileContent } from '@/lib/security'
+import { uploadFile, removeFile } from '@/lib/storage'
 
 export async function GET(req: NextRequest) {
   try {
@@ -138,7 +131,6 @@ export async function POST(req: NextRequest) {
     let fileType: string | null = null
 
     if (file && file.size > 0) {
-      await ensureUploadDir()
       const fileValidation = validateFile(file)
       if (!fileValidation.valid) {
         return NextResponse.json({ error: fileValidation.error }, { status: 400 })
@@ -147,38 +139,40 @@ export async function POST(req: NextRequest) {
       if (!contentValidation.valid) {
         return NextResponse.json({ error: contentValidation.error }, { status: 400 })
       }
-      const safeName = sanitizeFilename(file.name)
-      const uniqueName = `${Date.now()}-${safeName}`
-      const fullDiskPath = path.join(UPLOAD_DIR, uniqueName)
-      const arrayBuffer = await file.arrayBuffer()
-      await writeFile(fullDiskPath, Buffer.from(arrayBuffer))
+      filePath = await uploadFile('tugas', file)
       fileName = file.name
-      filePath = `/uploads/tugas/${uniqueName}`
       fileSize = file.size
       fileType = file.type || null
     }
 
-    const tugas = await db.tugas.create({
-      data: {
-        dosenAjarId,
-        pertemuanId,
-        dosenId: session.id,
-        title,
-        description,
-        deadline,
-        fileName,
-        filePath,
-        fileSize,
-        fileType,
-      },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        deadline: true,
-        pertemuanId: true,
-      },
-    })
+    let tugas
+    try {
+      tugas = await db.tugas.create({
+        data: {
+          dosenAjarId,
+          pertemuanId,
+          dosenId: session.id,
+          title,
+          description,
+          deadline,
+          fileName,
+          filePath,
+          fileSize,
+          fileType,
+        },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          deadline: true,
+          pertemuanId: true,
+        },
+      })
+    } catch (err) {
+      // Jangan tinggalkan file yatim di storage kalau insert DB gagal
+      await removeFile(filePath)
+      throw err
+    }
 
     logAction(
       session.id,

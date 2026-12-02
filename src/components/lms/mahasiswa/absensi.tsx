@@ -1,3 +1,4 @@
+// /src/components/lms/mahasiswa/absensi.tsx
 'use client'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -12,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
-import { formatDateTime, formatDate, statusBadge, bytesToSize } from '@/components/lms/shared/format'
+import { formatDateTime, formatDate, statusBadge, bytesToSize, fileHref } from '@/components/lms/shared/format'
 import {
   ClipboardCheck, AlertCircle, CheckCircle, Clock, Calendar, FileUp, FileText,
   Download, Timer, QrCode, ScanLine, Camera, CameraOff, SwitchCamera, RefreshCw, X,
@@ -614,7 +615,7 @@ export function MahasiswaAbsensi() {
                     {rec.note && !isQr && <div className="text-xs text-muted-foreground mt-0.5">Catatan: {rec.note}</div>}
                     {rec.filePath && (
                       <a
-                        href={rec.filePath.startsWith('/api') ? rec.filePath : `/api${rec.filePath}`}
+                        href={fileHref(rec.filePath, rec.fileName)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 mt-1 text-xs text-primary hover:underline"
@@ -990,4 +991,4 @@ export function MahasiswaAbsensi() {
       </Dialog>
     </div>
   )
-} 
+}

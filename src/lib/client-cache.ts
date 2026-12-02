@@ -1,4 +1,4 @@
-// src/lib/client-cache.ts
+// /src/lib/client-cache.ts
 // ============================================================================
 // Client-side fetch cache dengan TTL (supaya pindah halaman tidak lambat)
 // ----------------------------------------------------------------------------
@@ -83,6 +83,7 @@ export function clearCached(key: string): void {
 export function clearAllCache(): void {
   try {
     const keys = Object.keys(localStorage).filter((k) => k.startsWith(PREFIX))
+    localStorage.removeItem('lms_cache_uid')
     keys.forEach((k) => localStorage.removeItem(k))
   } catch {
     // ignore

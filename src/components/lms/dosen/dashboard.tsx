@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/dashboard.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/components/lms/shared/format'
 import { useUIStore } from '@/lib/store'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface MataKuliah {
   id: string
@@ -72,7 +74,7 @@ export function DosenDashboard() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/dosen/dashboard', { credentials: 'include' })
+      const res = await adminFetch('/api/dosen/dashboard', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat dashboard')
       setData(json)

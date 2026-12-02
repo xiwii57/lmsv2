@@ -1,3 +1,4 @@
+// /src/app/api/dosen/ujian/[id]/sessions/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -12,12 +13,26 @@ export async function GET(
     if (session.role !== 'DOSEN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const { id } = await params
-    const ujian = await db.ujian.findUnique({
-      where: { id },
-      include: {
-        soal: { select: { id: true, points: true } },
-      },
-    })
+    // Tiga query independen -> paralel. Otorisasi tetap dicek sebelum data dikembalikan.
+    const [ujian, sessions, jawabanAgg] = await Promise.all([
+      db.ujian.findUnique({
+        where: { id },
+        include: { soal: { select: { id: true, points: true } } },
+      }),
+      db.ujianSession.findMany({
+        where: { ujianId: id },
+        include: {
+          mahasiswa: { select: { id: true, name: true, nim: true, email: true } },
+        },
+        orderBy: { mahasiswa: { name: 'asc' } },
+      }),
+      db.jawabanUjian.groupBy({
+        by: ['mahasiswaId'],
+        where: { ujianId: id },
+        _sum: { nilai: true },
+        _count: { _all: true },
+      }),
+    ])
     if (!ujian) return NextResponse.json({ error: 'Ujian tidak ditemukan' }, { status: 404 })
     if (ujian.dosenId !== session.id) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -26,33 +41,23 @@ export async function GET(
     const totalPoints = ujian.soal.reduce((sum, s) => sum + (s.points || 0), 0)
     const totalSoal = ujian.soal.length
 
-    const sessions = await db.ujianSession.findMany({
-      where: { ujianId: id },
-      include: {
-        mahasiswa: {
-          select: { id: true, name: true, nim: true, email: true },
-        },
-      },
-      orderBy: { mahasiswa: { name: 'asc' } },
+    const aggByMhs: Record<string, { count: number; sum: number }> = {}
+    for (const a of jawabanAgg) {
+      aggByMhs[a.mahasiswaId] = {
+        count: a._count?._all ?? 0,
+        sum: a._sum?.nilai ?? 0,
+      }
+    }
+    const enrichedSessions = sessions.map((s) => {
+      const agg = aggByMhs[s.mahasiswaId]
+      return {
+        ...s,
+        jawabanAnswered: agg?.count ?? 0,
+        totalSoal,
+        totalPointsPossible: totalPoints,
+        totalNilai: agg?.sum ?? 0,
+      }
     })
-
-    // For each session, count answered jawaban and sum nilai
-    const enrichedSessions = await Promise.all(
-      sessions.map(async (s) => {
-        const jawabanAgg = await db.jawabanUjian.aggregate({
-          where: { ujianId: id, mahasiswaId: s.mahasiswaId },
-          _sum: { nilai: true },
-          _count: { _all: true },
-        })
-        return {
-          ...s,
-          jawabanAnswered: jawabanAgg._count._all,
-          totalSoal,
-          totalPointsPossible: totalPoints,
-          totalNilai: jawabanAgg._sum.nilai ?? 0,
-        }
-      })
-    )
 
     return NextResponse.json({
       sessions: enrichedSessions,

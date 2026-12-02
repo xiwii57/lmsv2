@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/mahasiswa.tsx
 'use client'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/select'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface MataKuliah { id: string; name: string; code: string }
 interface Kelas { id: string; name: string; prodi?: { name: string } | null }
@@ -54,12 +56,12 @@ export function DosenMahasiswa() {
     try {
       setListLoading(true)
       setListError(null)
-      const res = await fetch('/api/dosen/dosen-ajar', { credentials: 'include' })
+      const res = await adminFetch('/api/dosen/dosen-ajar', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat data')
       setDosenAjarList(json.dosenAjar || [])
-      if (json.dosenAjar?.length > 0 && !selectedDA) {
-        setSelectedDA(json.dosenAjar[0].id)
+      if (json.dosenAjar?.length > 0) {
+        setSelectedDA((prev) => prev || json.dosenAjar[0].id)
       }
     } catch (e: any) {
       setListError(e.message || 'Terjadi kesalahan')
@@ -67,7 +69,7 @@ export function DosenMahasiswa() {
     } finally {
       setListLoading(false)
     }
-  }, [selectedDA])
+  }, [])
 
   useEffect(() => {
     loadList()
@@ -82,7 +84,7 @@ export function DosenMahasiswa() {
     try {
       setMhsLoading(true)
       setMhsError(null)
-      const res = await fetch(`/api/dosen/mahasiswa?dosenAjarId=${encodeURIComponent(selectedDA)}`, {
+      const res = await adminFetch(`/api/dosen/mahasiswa?dosenAjarId=${encodeURIComponent(selectedDA)}`, {
         credentials: 'include',
       })
       const json = await res.json()

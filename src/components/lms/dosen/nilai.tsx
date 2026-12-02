@@ -1,3 +1,4 @@
+// /src/components/lms/dosen/nilai.tsx
 'use client'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
@@ -17,7 +18,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
-import { formatDateTime, formatDate } from '@/components/lms/shared/format'
+import { formatDateTime, formatDate, fileHref } from '@/components/lms/shared/format'
 import { useUIStore } from '@/lib/store'
 import { toast } from 'sonner'
 
@@ -275,7 +276,7 @@ export function DosenNilai() {
                               <TableCell>
                                 {s.filePath ? (
                                   <a
-                                    href={s.filePath ? `/api${s.filePath}` : '#'}
+                                    href={fileHref(s.filePath, s.fileName)}
                                     download
                                     target="_blank"
                                     rel="noopener noreferrer"

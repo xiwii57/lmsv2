@@ -1,11 +1,10 @@
+// /src/app/api/mahasiswa/absensi/[id]/submit/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/session'
 import { db } from '@/lib/db'
 import { logAction } from '@/lib/logger'
-import { writeFile, mkdir } from 'fs/promises'
-import path from 'path'
-import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
-import { getUploadDir } from '@/lib/upload-path'
+import { validateFile, validateFileContent } from '@/lib/security'
+import { uploadFile, removeFile } from '@/lib/storage'
 
 // POST - mahasiswa submit absen with optional file (surat sakit / bukti izin)
 // Body: FormData with fields:
@@ -90,31 +89,30 @@ export async function POST(
       if (!contentValidation.valid) {
         return NextResponse.json({ error: contentValidation.error }, { status: 400 })
       }
-      const uploadDir = getUploadDir('absensi')
-      await mkdir(uploadDir, { recursive: true })
-      const safeName = sanitizeFilename(file.name)
-      const uniqueName = `${Date.now()}-${session.id}-${safeName}`
-      const fullFilePath = path.join(uploadDir, uniqueName)
-      const bytes = await file.arrayBuffer()
-      await writeFile(fullFilePath, Buffer.from(bytes))
+      filePath = await uploadFile('absensi', file)
       fileName = file.name
-      filePath = `/api/uploads/absensi/${uniqueName}`
       fileSize = file.size
       fileType = file.type
     }
 
-    const record = await db.absensiRecord.create({
-      data: {
-        absensiId: id,
-        mahasiswaId: session.id,
-        status,
-        note,
-        fileName,
-        filePath,
-        fileSize,
-        fileType,
-      },
-    })
+    let record
+    try {
+      record = await db.absensiRecord.create({
+        data: {
+          absensiId: id,
+          mahasiswaId: session.id,
+          status,
+          note,
+          fileName,
+          filePath,
+          fileSize,
+          fileType,
+        },
+      })
+    } catch (err) {
+      await removeFile(filePath)
+      throw err
+    }
 
     await logAction(session.id, 'SUBMIT_ABSENSI', `Absen ${status} untuk pertemuan ${absensi.pertemuan}${file ? ' (with file)' : ''}`, 'INFO')
 
@@ -122,4 +120,4 @@ export async function POST(
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Gagal submit absen' }, { status: 500 })
   }
-} 
+}
