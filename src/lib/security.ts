@@ -1,3 +1,4 @@
+// src/lib/security.ts
 import bcrypt from 'bcryptjs'
 
 // ---------------------------------------------------------------------------
@@ -19,7 +20,9 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 // Password
 // ---------------------------------------------------------------------------
 
-const BCRYPT_ROUNDS = 12
+// Cost 10 sudah aman untuk aplikasi ini. bcryptjs berjalan di JavaScript murni,
+// jadi cost 12 membuat satu proses login memakan 1 detik lebih di serverless.
+const BCRYPT_ROUNDS = 10
 
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, BCRYPT_ROUNDS)
@@ -35,15 +38,15 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 /**
- * True jika hash masih plaintext ATAU bcrypt dengan cost lebih rendah
- * dari BCRYPT_ROUNDS. Panggil setelah verifyPassword berhasil, lalu
+ * True jika hash masih plaintext ATAU bcrypt dengan cost berbeda dari
+ * BCRYPT_ROUNDS (hash lama cost 12 diturunkan ke 10 saat login berikutnya). Panggil setelah verifyPassword berhasil, lalu
  * simpan hashPassword(password) ke DB.
  */
 export function needsRehash(hash: string): boolean {
   if (!hash.startsWith('$2')) return true
   // Format bcrypt: $2a$12$<53 karakter>
   const cost = parseInt(hash.split('$')[2], 10)
-  return Number.isNaN(cost) || cost < BCRYPT_ROUNDS
+  return Number.isNaN(cost) || cost !== BCRYPT_ROUNDS
 }
 
 export function generateSecurePassword(length: number = 12): string {

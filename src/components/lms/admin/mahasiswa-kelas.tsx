@@ -1,3 +1,4 @@
+// src/components/lms/admin/mahasiswa-kelas.tsx
 'use client'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
@@ -23,6 +24,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface MhsOpt {
   id: string
@@ -68,8 +70,8 @@ export function AdminMahasiswaKelas() {
   const loadOptions = useCallback(async () => {
     try {
       const [mRes, kRes] = await Promise.all([
-        fetch('/api/admin/users?role=MAHASISWA', { credentials: 'include' }),
-        fetch('/api/admin/kelas', { credentials: 'include' }),
+        adminFetch('/api/admin/users?role=MAHASISWA&view=options', { credentials: 'include' }),
+        adminFetch('/api/admin/kelas', { credentials: 'include' }),
       ])
       const mJson = await mRes.json()
       const kJson = await kRes.json()
@@ -82,7 +84,7 @@ export function AdminMahasiswaKelas() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/mahasiswa-kelas', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/mahasiswa-kelas', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setList(json.mahasiswaKelas || [])
@@ -144,7 +146,7 @@ export function AdminMahasiswaKelas() {
     }
     try {
       setAssigning(true)
-      const res = await fetch('/api/admin/mahasiswa-kelas', {
+      const res = await adminFetch('/api/admin/mahasiswa-kelas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -168,7 +170,7 @@ export function AdminMahasiswaKelas() {
         mahasiswaId: unassign.mahasiswaId,
         kelasId: unassign.kelasId,
       })
-      const res = await fetch(`/api/admin/mahasiswa-kelas?${params.toString()}`, {
+      const res = await adminFetch(`/api/admin/mahasiswa-kelas?${params.toString()}`, {
         method: 'DELETE',
         credentials: 'include',
       })

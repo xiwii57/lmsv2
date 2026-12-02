@@ -1,3 +1,4 @@
+// src/components/lms/admin/dosen-ajar.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -26,6 +27,7 @@ import {
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { DAYS } from '@/components/lms/shared/format'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface DosenOpt {
   id: string
@@ -95,9 +97,9 @@ export function AdminDosenAjar() {
   const loadOptions = useCallback(async () => {
     try {
       const [dRes, kRes, mRes] = await Promise.all([
-        fetch('/api/admin/users?role=DOSEN', { credentials: 'include' }),
-        fetch('/api/admin/kelas', { credentials: 'include' }),
-        fetch('/api/admin/mata-kuliah', { credentials: 'include' }),
+        adminFetch('/api/admin/users?role=DOSEN&view=options', { credentials: 'include' }),
+        adminFetch('/api/admin/kelas', { credentials: 'include' }),
+        adminFetch('/api/admin/mata-kuliah', { credentials: 'include' }),
       ])
       const dJson = await dRes.json()
       const kJson = await kRes.json()
@@ -112,7 +114,7 @@ export function AdminDosenAjar() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/dosen-ajar', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/dosen-ajar', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setList(json.dosenAjar || [])
@@ -175,7 +177,7 @@ export function AdminDosenAjar() {
         room: form.room.trim() || null,
       }
       if (editing) {
-        const res = await fetch(`/api/admin/dosen-ajar/${editing.id}`, {
+        const res = await adminFetch(`/api/admin/dosen-ajar/${editing.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -185,7 +187,7 @@ export function AdminDosenAjar() {
         if (!res.ok) throw new Error(json.error || 'Gagal update')
         toast.success('Penugasan berhasil diperbarui')
       } else {
-        const res = await fetch('/api/admin/dosen-ajar', {
+        const res = await adminFetch('/api/admin/dosen-ajar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -207,7 +209,7 @@ export function AdminDosenAjar() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/admin/dosen-ajar/${deletingId}`, {
+      const res = await adminFetch(`/api/admin/dosen-ajar/${deletingId}`, {
         method: 'DELETE',
         credentials: 'include',
       })

@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
+// src/app/api/admin/backup/route.ts
+import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/session'
 import { db } from '@/lib/db'
 import { logAction } from '@/lib/logger'
@@ -32,13 +33,21 @@ export async function GET() {
       data: { users, prodi, kelas, mataKuliah, dosenAjar, mahasiswaKelas, tugas, tugasSubmissions, absensi, absensiRecords, ujian, soalUjian, jawabanUjian, ujianSessions, logHistory },
     }
 
-    await logAction(session.id, 'BACKUP_DATABASE', `Exported backup (${JSON.stringify(backup).length} bytes)`, 'INFO')
+    // Diubah ke teks SEKALI saja (sebelumnya dua kali, dan hasil akhirnya diberi
+    // indentasi sehingga ukuran file membengkak).
+    const json = JSON.stringify(backup)
+
+    await logAction(session.id, 'BACKUP_DATABASE', `Exported backup (${json.length} bytes)`, 'INFO')
     const filename = `lms-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
 
-    return new NextResponse(JSON.stringify(backup, null, 2), {
-      headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="${filename}"` },
+    return new NextResponse(json, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      },
     })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Gagal backup' }, { status: 500 })
+  } catch (e) {
+    console.error('Admin backup error:', e)
+    return NextResponse.json({ error: 'Gagal backup' }, { status: 500 })
   }
 }

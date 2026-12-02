@@ -1,3 +1,4 @@
+// src/components/lms/admin/mata-kuliah.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/components/ui/select'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface Prodi {
   id: string
@@ -69,7 +71,7 @@ export function AdminMataKuliah() {
 
   const loadProdi = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/prodi', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/prodi', { credentials: 'include' })
       const json = await res.json()
       if (res.ok) setProdiList(json.prodi || [])
     } catch {}
@@ -79,7 +81,7 @@ export function AdminMataKuliah() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/mata-kuliah', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/mata-kuliah', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setMk(json.mataKuliah || [])
@@ -141,7 +143,7 @@ export function AdminMataKuliah() {
         prodiId: form.prodiId,
       }
       if (editing) {
-        const res = await fetch(`/api/admin/mata-kuliah/${editing.id}`, {
+        const res = await adminFetch(`/api/admin/mata-kuliah/${editing.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -151,7 +153,7 @@ export function AdminMataKuliah() {
         if (!res.ok) throw new Error(json.error || 'Gagal update')
         toast.success('Mata kuliah berhasil diperbarui')
       } else {
-        const res = await fetch('/api/admin/mata-kuliah', {
+        const res = await adminFetch('/api/admin/mata-kuliah', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -173,7 +175,7 @@ export function AdminMataKuliah() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/admin/mata-kuliah/${deletingId}`, {
+      const res = await adminFetch(`/api/admin/mata-kuliah/${deletingId}`, {
         method: 'DELETE',
         credentials: 'include',
       })

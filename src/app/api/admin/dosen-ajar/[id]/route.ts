@@ -1,32 +1,37 @@
+// src/app/api/admin/dosen-ajar/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
+import { prismaErrorCode } from '@/lib/utils'
 
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Ctx = { params: Promise<{ id: string }> }
+
+export async function PUT(req: NextRequest, { params }: Ctx) {
   try {
     const session = await getSession()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if (session.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const { id } = await params
-    const body = await req.json()
-    const { dosenId, mataKuliahId, kelasId, scheduleDay, scheduleTime, room } = body
+    const { dosenId, mataKuliahId, kelasId, scheduleDay, scheduleTime, room } = await req.json()
 
-    const existing = await db.dosenAjar.findUnique({ where: { id } })
-    if (!existing) return NextResponse.json({ error: 'DosenAjar tidak ditemukan' }, { status: 404 })
-
+    // Hanya cek role kalau dosen diganti.
     if (dosenId) {
-      const dosen = await db.user.findUnique({ where: { id: dosenId } })
+      const dosen = await db.user.findUnique({ where: { id: dosenId }, select: { role: true } })
       if (!dosen || dosen.role !== 'DOSEN') {
         return NextResponse.json({ error: 'User bukan dosen' }, { status: 400 })
       }
     }
 
-    const data: any = {}
+    const data: {
+      dosenId?: string
+      mataKuliahId?: string
+      kelasId?: string
+      scheduleDay?: string
+      scheduleTime?: string
+      room?: string | null
+    } = {}
     if (dosenId) data.dosenId = dosenId
     if (mataKuliahId) data.mataKuliahId = mataKuliahId
     if (kelasId) data.kelasId = kelasId
@@ -37,28 +42,30 @@ export async function PUT(
     const da = await db.dosenAjar.update({ where: { id }, data })
     await logAction(session.id, 'UPDATE_DOSENAJAR', `Update dosenAjar ${da.id}`, 'INFO')
     return NextResponse.json({ dosenAjar: da })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
+  } catch (e) {
+    const code = prismaErrorCode(e)
+    if (code === 'P2025') return NextResponse.json({ error: 'DosenAjar tidak ditemukan' }, { status: 404 })
+    if (code === 'P2003') return NextResponse.json({ error: 'Mata kuliah atau kelas tidak ditemukan' }, { status: 400 })
+    console.error('Admin dosen-ajar PUT error:', e)
+    return NextResponse.json({ error: 'Gagal mengubah penugasan dosen' }, { status: 500 })
   }
 }
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
   try {
     const session = await getSession()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if (session.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const { id } = await params
-    const existing = await db.dosenAjar.findUnique({ where: { id } })
-    if (!existing) return NextResponse.json({ error: 'DosenAjar tidak ditemukan' }, { status: 404 })
-
     await db.dosenAjar.delete({ where: { id } })
     await logAction(session.id, 'DELETE_DOSENAJAR', `Delete dosenAjar ${id}`, 'INFO')
     return NextResponse.json({ success: true })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
+  } catch (e) {
+    const code = prismaErrorCode(e)
+    if (code === 'P2025') return NextResponse.json({ error: 'DosenAjar tidak ditemukan' }, { status: 404 })
+    if (code === 'P2003') return NextResponse.json({ error: 'Penugasan masih dipakai data lain' }, { status: 409 })
+    console.error('Admin dosen-ajar DELETE error:', e)
+    return NextResponse.json({ error: 'Gagal menghapus penugasan dosen' }, { status: 500 })
   }
 }

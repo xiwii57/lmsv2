@@ -1,7 +1,9 @@
+// src/app/api/admin/kelas/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
+import { prismaErrorCode } from '@/lib/utils'
 
 export async function GET(req: NextRequest) {
   try {
@@ -9,14 +11,10 @@ export async function GET(req: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if (session.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { searchParams } = new URL(req.url)
-    const prodiId = searchParams.get('prodiId')
-
-    const where: any = {}
-    if (prodiId) where.prodiId = prodiId
+    const prodiId = new URL(req.url).searchParams.get('prodiId')
 
     const kelas = await db.kelas.findMany({
-      where,
+      where: prodiId ? { prodiId } : undefined,
       orderBy: { name: 'asc' },
       include: {
         prodi: true,
@@ -24,8 +22,9 @@ export async function GET(req: NextRequest) {
       },
     })
     return NextResponse.json({ kelas })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
+  } catch (e) {
+    console.error('Admin kelas GET error:', e)
+    return NextResponse.json({ error: 'Gagal memuat kelas' }, { status: 500 })
   }
 }
 
@@ -35,19 +34,20 @@ export async function POST(req: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if (session.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const body = await req.json()
-    const { name, prodiId } = body
+    const { name, prodiId } = await req.json()
     if (!name || !prodiId) {
       return NextResponse.json({ error: 'name dan prodiId wajib diisi' }, { status: 400 })
     }
 
-    const prodi = await db.prodi.findUnique({ where: { id: prodiId } })
-    if (!prodi) return NextResponse.json({ error: 'Prodi tidak ditemukan' }, { status: 400 })
-
+    // Tanpa cek prodi lebih dulu: kalau prodi tidak ada, database menolak (P2003).
     const kelas = await db.kelas.create({ data: { name, prodiId } })
     await logAction(session.id, 'CREATE_KELAS', `Create kelas ${kelas.name}`, 'INFO')
     return NextResponse.json({ kelas })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
+  } catch (e) {
+    if (prismaErrorCode(e) === 'P2003') {
+      return NextResponse.json({ error: 'Prodi tidak ditemukan' }, { status: 400 })
+    }
+    console.error('Admin kelas POST error:', e)
+    return NextResponse.json({ error: 'Gagal membuat kelas' }, { status: 500 })
   }
 }

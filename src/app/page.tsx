@@ -1,13 +1,25 @@
+// src/app/page.tsx
 'use client'
 import { useEffect, Component } from 'react'
+import dynamic from 'next/dynamic'
 import { useAuthStore, useUIStore, defaultPageForRole } from '@/lib/store'
 import { LoginForm } from '@/components/lms/login/login-form'
-import { AdminApp } from '@/components/lms/admin'
-import { DosenApp } from '@/components/lms/dosen'
-import { MahasiswaApp } from '@/components/lms/mahasiswa'
-import { OperatorApp } from '@/components/lms/operator'
 import { GraduationCap, AlertTriangle, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+
+// Aplikasi tiap role dimuat terpisah dan hanya untuk role yang sedang login.
+// Sebelumnya semua role ikut diunduh (admin, dosen, mahasiswa, operator),
+// termasuk di halaman login.
+const AdminApp = dynamic(() => import('@/components/lms/admin').then((m) => m.AdminApp), { ssr: false })
+const DosenApp = dynamic(() => import('@/components/lms/dosen').then((m) => m.DosenApp), { ssr: false })
+const MahasiswaApp = dynamic(() => import('@/components/lms/mahasiswa').then((m) => m.MahasiswaApp), { ssr: false })
+const OperatorApp = dynamic(() => import('@/components/lms/operator').then((m) => m.OperatorApp), { ssr: false })
+
+// Ambil sesi secepat mungkin: saat file ini dimuat di browser, tidak menunggu
+// hydration dan effect selesai. Hanya jalan di browser (bukan di server).
+if (typeof window !== 'undefined') {
+  void useAuthStore.getState().fetchSession()
+}
 
 class ErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -75,18 +87,14 @@ class ErrorBoundary extends Component<
 }
 
 export default function Home() {
-  const { user, loading, fetchSession } = useAuthStore()
-  const { setPage } = useUIStore()
+  const user = useAuthStore((s) => s.user)
+  const loading = useAuthStore((s) => s.loading)
+  const setPage = useUIStore((s) => s.setPage)
+  const role = user?.role
 
   useEffect(() => {
-    fetchSession()
-  }, [fetchSession])
-
-  useEffect(() => {
-    if (user) {
-      setPage(defaultPageForRole(user.role))
-    }
-  }, [user, setPage])
+    if (role) setPage(defaultPageForRole(role))
+  }, [role, setPage])
 
   if (loading) {
     return (

@@ -1,3 +1,4 @@
+// src/components/lms/admin/users.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -27,6 +28,7 @@ import {
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { formatDateTime } from '@/components/lms/shared/format'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 type Role = 'ADMIN' | 'DOSEN' | 'MAHASISWA' | 'OPERATOR'
 
@@ -83,6 +85,12 @@ export function AdminUsers() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<string>('ALL')
+  // Request dikirim setelah user berhenti mengetik, bukan tiap huruf
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 350)
+    return () => clearTimeout(t)
+  }, [search])
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -95,14 +103,14 @@ export function AdminUsers() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deletingName, setDeletingName] = useState('')
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     try {
       setLoading(true)
       setError(null)
       const params = new URLSearchParams()
       if (roleFilter !== 'ALL') params.set('role', roleFilter)
-      if (search.trim()) params.set('search', search.trim())
-      const res = await fetch(`/api/admin/users?${params.toString()}`, { credentials: 'include' })
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim())
+      const res = await adminFetch(`/api/admin/users?${params.toString()}`, { credentials: 'include', ...(force && { cache: 'reload' as RequestCache }) })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setUsers(json.users || [])
@@ -111,7 +119,7 @@ export function AdminUsers() {
     } finally {
       setLoading(false)
     }
-  }, [roleFilter, search])
+  }, [roleFilter, debouncedSearch])
 
   useEffect(() => {
     load()
@@ -157,7 +165,7 @@ export function AdminUsers() {
       if (form.password.trim()) body.password = form.password.trim()
 
       if (editing) {
-        const res = await fetch(`/api/admin/users/${editing.id}`, {
+        const res = await adminFetch(`/api/admin/users/${editing.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -167,7 +175,7 @@ export function AdminUsers() {
         if (!res.ok) throw new Error(json.error || 'Gagal update')
         toast.success('User berhasil diperbarui')
       } else {
-        const res = await fetch('/api/admin/users', {
+        const res = await adminFetch('/api/admin/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -194,7 +202,7 @@ export function AdminUsers() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/admin/users/${deletingId}`, {
+      const res = await adminFetch(`/api/admin/users/${deletingId}`, {
         method: 'DELETE',
         credentials: 'include',
       })
@@ -243,7 +251,7 @@ export function AdminUsers() {
             <SelectItem value="OPERATOR">Operator</SelectItem>
           </SelectContent>
         </Select>
-        <Button variant="outline" size="icon" onClick={load} disabled={loading} title="Muat ulang">
+        <Button variant="outline" size="icon" onClick={() => load(true)} disabled={loading} title="Muat ulang">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </Button>
       </div>

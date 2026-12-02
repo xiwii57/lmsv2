@@ -1,3 +1,4 @@
+// src/components/lms/admin/prodi.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface ProdiRow {
   id: string
@@ -55,7 +57,7 @@ export function AdminProdi() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/prodi', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/prodi', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setProdi(json.prodi || [])
@@ -88,7 +90,7 @@ export function AdminProdi() {
       setSaving(true)
       const body = { name: form.name.trim(), code: form.code.trim() }
       if (editing) {
-        const res = await fetch(`/api/admin/prodi/${editing.id}`, {
+        const res = await adminFetch(`/api/admin/prodi/${editing.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -98,7 +100,7 @@ export function AdminProdi() {
         if (!res.ok) throw new Error(json.error || 'Gagal update')
         toast.success('Prodi berhasil diperbarui')
       } else {
-        const res = await fetch('/api/admin/prodi', {
+        const res = await adminFetch('/api/admin/prodi', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -120,7 +122,7 @@ export function AdminProdi() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/admin/prodi/${deletingId}`, {
+      const res = await adminFetch(`/api/admin/prodi/${deletingId}`, {
         method: 'DELETE',
         credentials: 'include',
       })

@@ -1,3 +1,4 @@
+// src/components/lms/admin/dashboard.tsx
 'use client'
 import { useEffect, useState } from 'react'
 import {
@@ -12,6 +13,7 @@ import { StatCard, PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { formatDateTime } from '@/components/lms/shared/format'
 import { useUIStore } from '@/lib/store'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface StatsData {
   users: { ADMIN: number; DOSEN: number; MAHASISWA: number; total: number }
@@ -37,11 +39,11 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  async function load() {
+  async function load(force = false) {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/stats', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/stats', { credentials: 'include', ...(force && { cache: 'reload' as RequestCache }) })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat statistik')
       setData(json)
@@ -77,7 +79,7 @@ export function AdminDashboard() {
               <div className="font-medium text-destructive">Gagal memuat data</div>
               <div className="text-sm text-muted-foreground">{error}</div>
             </div>
-            <Button variant="outline" size="sm" onClick={load}>
+            <Button variant="outline" size="sm" onClick={() => load(true)}>
               <RefreshCw className="w-4 h-4 mr-2" /> Coba Lagi
             </Button>
           </CardContent>
@@ -118,7 +120,7 @@ export function AdminDashboard() {
               <Download className="w-4 h-4 mr-2" />
               Backup DB
             </Button>
-            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={() => load(true)} disabled={loading}>
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
               Muat Ulang
             </Button>

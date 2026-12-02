@@ -1,3 +1,4 @@
+// src/components/lms/admin/logs.tsx
 'use client'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import {
@@ -49,7 +50,12 @@ export function AdminLogs() {
 
   const [levelFilter, setLevelFilter] = useState('ALL')
   const [actionFilter, setActionFilter] = useState('')
-  const [autoRefresh, setAutoRefresh] = useState(true)
+  const [debouncedAction, setDebouncedAction] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedAction(actionFilter), 350)
+    return () => clearTimeout(t)
+  }, [actionFilter])
+  const [autoRefresh, setAutoRefresh] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
@@ -57,7 +63,7 @@ export function AdminLogs() {
       setError(null)
       const params = new URLSearchParams({ limit: '100' })
       if (levelFilter !== 'ALL') params.set('level', levelFilter)
-      if (actionFilter.trim()) params.set('action', actionFilter.trim())
+      if (debouncedAction.trim()) params.set('action', debouncedAction.trim())
       const res = await fetch(`/api/admin/logs?${params.toString()}`, { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
@@ -69,7 +75,7 @@ export function AdminLogs() {
     } finally {
       setLoading(false)
     }
-  }, [levelFilter, actionFilter])
+  }, [levelFilter, debouncedAction])
 
   // Initial + on filter change
   useEffect(() => {
@@ -77,15 +83,16 @@ export function AdminLogs() {
     load()
   }, [load])
 
-  // Auto-refresh every 10s
+  // Auto-refresh tiap 30 detik (mati secara default supaya database tidak dipanggil terus-menerus)
   useEffect(() => {
     if (!autoRefresh) {
       if (timerRef.current) clearInterval(timerRef.current)
       return
     }
     timerRef.current = setInterval(() => {
-      load()
-    }, 10000)
+      // Lewati refresh kalau tab sedang tidak dilihat
+      if (document.visibilityState === 'visible') load()
+    }, 30000)
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
@@ -133,7 +140,7 @@ export function AdminLogs() {
             onCheckedChange={setAutoRefresh}
           />
           <Label htmlFor="auto-refresh" className="text-xs cursor-pointer whitespace-nowrap">
-            Auto-refresh 10s
+            Auto-refresh 30s
           </Label>
         </div>
       </div>
@@ -210,7 +217,7 @@ export function AdminLogs() {
       {logs.length > 0 && (
         <p className="text-xs text-muted-foreground mt-3 text-center">
           Menampilkan {logs.length} dari {total} log
-          {autoRefresh && ' · Auto-refresh aktif (10s)'}
+          {autoRefresh && ' · Auto-refresh aktif (30s)'}
         </p>
       )}
     </div>

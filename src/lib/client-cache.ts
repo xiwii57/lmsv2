@@ -1,3 +1,4 @@
+// src/lib/client-cache.ts
 // ============================================================================
 // Client-side fetch cache dengan TTL (supaya pindah halaman tidak lambat)
 // ----------------------------------------------------------------------------
@@ -86,6 +87,7 @@ export function clearAllCache(): void {
   } catch {
     // ignore
   }
+  invalidateAdminCache()
 }
 
 /**
@@ -128,5 +130,82 @@ export async function fetchWithCache<T>(
       return { data: cached, isStale: true, fresh: null }
     }
     throw e
+  }
+}
+
+// ============================================================================
+// Cache di MEMORI untuk halaman admin
+// ----------------------------------------------------------------------------
+// Tujuan: pindah menu di sidebar admin tidak memanggil database lagi selama
+// data masih baru (60 detik), dan request yang sama dari beberapa komponen
+// digabung menjadi satu.
+//
+// Pemakaian: ganti `fetch(...)` dengan `adminFetch(...)` (parameter sama).
+//   - GET            : dipakai dari cache kalau masih baru
+//   - GET + cache: 'reload'   : abaikan cache, ambil ulang, simpan hasilnya
+//   - GET + cache: 'no-store' : tidak memakai cache sama sekali
+//   - POST/PUT/DELETE : dijalankan biasa, lalu SEMUA cache dikosongkan
+//     supaya daftar berikutnya langsung menampilkan perubahan.
+//
+// Cache hanya di memori (hilang saat halaman di-refresh atau logout), jadi
+// data user tidak tersimpan di localStorage.
+// ============================================================================
+
+const ADMIN_TTL_MS = 60_000
+
+const memCache = new Map<string, { body: string; at: number }>()
+const inflight = new Map<string, Promise<{ body: string; status: number }>>()
+let memVersion = 0
+
+export function invalidateAdminCache(): void {
+  memVersion++
+  memCache.clear()
+  inflight.clear()
+}
+
+function toResponse(body: string, status: number): Response {
+  return new Response(body, {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+export async function adminFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method || 'GET').toUpperCase()
+  const options: RequestInit = { credentials: 'include', ...init }
+
+  if (method !== 'GET') {
+    const res = await fetch(url, options)
+    if (res.ok) invalidateAdminCache()
+    return res
+  }
+  if (init.cache === 'no-store') return fetch(url, options)
+
+  if (init.cache !== 'reload') {
+    const hit = memCache.get(url)
+    if (hit && Date.now() - hit.at < ADMIN_TTL_MS) return toResponse(hit.body, 200)
+
+    const pending = inflight.get(url)
+    if (pending) {
+      const r = await pending
+      return toResponse(r.body, r.status)
+    }
+  }
+
+  const version = memVersion
+  const request = fetch(url, options).then(async (res) => {
+    const body = await res.text()
+    // Hanya simpan respons sukses, dan hanya kalau tidak ada perubahan data
+    // (invalidasi) selama request berjalan.
+    if (res.ok && version === memVersion) memCache.set(url, { body, at: Date.now() })
+    return { body, status: res.status }
+  })
+  inflight.set(url, request)
+
+  try {
+    const r = await request
+    return toResponse(r.body, r.status)
+  } finally {
+    if (inflight.get(url) === request) inflight.delete(url)
   }
 }

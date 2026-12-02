@@ -1,3 +1,4 @@
+// src/components/lms/admin/kelas.tsx
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/components/ui/select'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { toast } from 'sonner'
+import { adminFetch } from '@/lib/client-cache'
 
 interface Prodi {
   id: string
@@ -61,7 +63,7 @@ export function AdminKelas() {
 
   const loadProdi = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/prodi', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/prodi', { credentials: 'include' })
       const json = await res.json()
       if (res.ok) setProdiList(json.prodi || [])
     } catch {}
@@ -71,7 +73,7 @@ export function AdminKelas() {
     try {
       setLoading(true)
       setError(null)
-      const res = await fetch('/api/admin/kelas', { credentials: 'include' })
+      const res = await adminFetch('/api/admin/kelas', { credentials: 'include' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat')
       setKelas(json.kelas || [])
@@ -111,7 +113,7 @@ export function AdminKelas() {
       setSaving(true)
       const body = { name: form.name.trim(), prodiId: form.prodiId }
       if (editing) {
-        const res = await fetch(`/api/admin/kelas/${editing.id}`, {
+        const res = await adminFetch(`/api/admin/kelas/${editing.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -121,7 +123,7 @@ export function AdminKelas() {
         if (!res.ok) throw new Error(json.error || 'Gagal update')
         toast.success('Kelas berhasil diperbarui')
       } else {
-        const res = await fetch('/api/admin/kelas', {
+        const res = await adminFetch('/api/admin/kelas', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -143,7 +145,7 @@ export function AdminKelas() {
   async function handleDelete() {
     if (!deletingId) return
     try {
-      const res = await fetch(`/api/admin/kelas/${deletingId}`, {
+      const res = await adminFetch(`/api/admin/kelas/${deletingId}`, {
         method: 'DELETE',
         credentials: 'include',
       })

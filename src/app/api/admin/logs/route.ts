@@ -1,6 +1,15 @@
+// src/app/api/admin/logs/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
+
+const MAX_LIMIT = 200
+
+function toInt(value: string | null, fallback: number, min: number, max: number) {
+  const n = Number.parseInt(value ?? '', 10)
+  if (Number.isNaN(n)) return fallback
+  return Math.min(Math.max(n, min), max)
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -12,16 +21,13 @@ export async function GET(req: NextRequest) {
     const level = searchParams.get('level')
     const action = searchParams.get('action')
     const userId = searchParams.get('userId')
-    const limitParam = searchParams.get('limit')
-    const offsetParam = searchParams.get('offset')
+    const limit = toInt(searchParams.get('limit'), 50, 1, MAX_LIMIT)
+    const offset = toInt(searchParams.get('offset'), 0, 0, 1_000_000)
 
     const where: any = {}
     if (level) where.level = level.toUpperCase()
-    if (action) where.action = { contains: action }
+    if (action) where.action = { contains: action, mode: 'insensitive' }
     if (userId) where.userId = userId
-
-    const limit = limitParam ? Number(limitParam) : 50
-    const offset = offsetParam ? Number(offsetParam) : 0
 
     const [logs, total] = await Promise.all([
       db.logHistory.findMany({
@@ -29,7 +35,13 @@ export async function GET(req: NextRequest) {
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip: offset,
-        include: {
+        select: {
+          id: true,
+          userId: true,
+          action: true,
+          detail: true,
+          level: true,
+          createdAt: true,
           user: { select: { id: true, name: true, email: true, role: true } },
         },
       }),
@@ -37,7 +49,8 @@ export async function GET(req: NextRequest) {
     ])
 
     return NextResponse.json({ logs, total, limit, offset })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
+  } catch (e) {
+    console.error('Admin logs error:', e)
+    return NextResponse.json({ error: 'Gagal memuat log' }, { status: 500 })
   }
 }
