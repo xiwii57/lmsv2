@@ -94,8 +94,16 @@ export function MahasiswaAbsensi() {
   const scanIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  // Status scan versi ref: dibaca oleh interval scan. Memakai state langsung di
+  // dalam setInterval selalu membaca nilai lama (stale closure) → scan tidak jalan.
+  const scanStatusRef = useRef<ScanStatus>('idle')
+  const submitQrScanRef = useRef<(qrData: string) => Promise<void>>(async () => {})
   // Cegah submit duplikat untuk QR yang sama
   const lastSubmittedQrRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    scanStatusRef.current = scanStatus
+  }, [scanStatus])
 
   async function fetchData() {
     setLoading(true)
@@ -152,6 +160,17 @@ export function MahasiswaAbsensi() {
     }
 
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw Object.assign(new Error('insecure'), { name: 'InsecureContext' })
+      }
+      // Dialog baru dibuka → elemen <video> bisa belum ter-mount. Tunggu sebentar.
+      let video = videoRef.current
+      for (let i = 0; i < 30 && !video; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        video = videoRef.current
+      }
+      if (!video) throw new Error('Tampilan kamera belum siap, coba lagi.')
+
       const constraints: MediaStreamConstraints = {
         audio: false,
         video: {
@@ -162,18 +181,20 @@ export function MahasiswaAbsensi() {
       }
       const stream = await navigator.mediaDevices.getUserMedia(constraints)
       streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        videoRef.current.setAttribute('playsinline', 'true')
-        await videoRef.current.play()
-        setScanStatus('scanning')
-        // Mulai interval scan
-        if (scanIntervalRef.current) clearInterval(scanIntervalRef.current)
-        scanIntervalRef.current = setInterval(scanQrCode, 200)
-      }
+      video.srcObject = stream
+      video.setAttribute('playsinline', 'true')
+      video.muted = true
+      await video.play()
+      scanStatusRef.current = 'scanning'
+      setScanStatus('scanning')
+      // Mulai interval scan
+      if (scanIntervalRef.current) clearInterval(scanIntervalRef.current)
+      scanIntervalRef.current = setInterval(scanQrCode, 200)
     } catch (e: any) {
       let msg = 'Gagal mengakses kamera.'
-      if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+      if (e.name === 'InsecureContext') {
+        msg = 'Kamera hanya bisa dipakai lewat HTTPS atau localhost. Buka web lewat alamat HTTPS, atau gunakan opsi Upload Foto QR.'
+      } else if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
         msg = 'Izin kamera ditolak. Aktifkan izin kamera di browser, atau gunakan opsi Upload Foto QR di bawah.'
       } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
         msg = 'Kamera tidak ditemukan di perangkat ini. Gunakan opsi Upload Foto QR.'
@@ -216,7 +237,7 @@ export function MahasiswaAbsensi() {
   // Scan QR dari frame video
   const scanQrCode = useCallback(() => {
     if (!videoRef.current || !canvasRef.current) return
-    if (scanStatus !== 'scanning') return
+    if (scanStatusRef.current !== 'scanning') return
     const video = videoRef.current
     const canvas = canvasRef.current
     if (video.readyState !== video.HAVE_ENOUGH_DATA) return
@@ -237,6 +258,7 @@ export function MahasiswaAbsensi() {
       // Cegah duplikat: jika QR yang sama sudah dikirim dalam sesi ini, abaikan
       if (lastSubmittedQrRef.current === code.data) return
       lastSubmittedQrRef.current = code.data
+      scanStatusRef.current = 'detected'
       setDetectedQrData(code.data)
       setScanStatus('detected')
       // Hentikan scan, biarkan kamera tetap aktif sampai submit selesai
@@ -245,11 +267,12 @@ export function MahasiswaAbsensi() {
         scanIntervalRef.current = null
       }
       toast.success('QR terdeteksi! Mengirim data kehadiran...', { duration: 3000 })
-      submitQrScan(code.data)
+      submitQrScanRef.current(code.data)
     }
-  }, [scanStatus])
+  }, [])
 
   // Submit QR hasil scan
+  submitQrScanRef.current = submitQrScan
   async function submitQrScan(qrData: string) {
     setScanStatus('submitting')
     setScanResult(null)
@@ -308,6 +331,7 @@ export function MahasiswaAbsensi() {
     setDetectedQrData(null)
     lastSubmittedQrRef.current = null
     if (streamRef.current && videoRef.current) {
+      scanStatusRef.current = 'scanning'
       setScanStatus('scanning')
       if (scanIntervalRef.current) clearInterval(scanIntervalRef.current)
       scanIntervalRef.current = setInterval(scanQrCode, 200)
